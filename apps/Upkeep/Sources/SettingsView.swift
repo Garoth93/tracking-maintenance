@@ -2,6 +2,18 @@ import SwiftUI
 import UniformTypeIdentifiers
 import UpkeepCore
 
+/// Data read from a backup, waiting for the user's confirmation.
+struct PendingRestore {
+    let data: AppData
+    /// Folder with the attachment files to install, if any.
+    let staging: URL?
+    let files: Int
+}
+
+enum PickerMode {
+    case backupFile, restoreFolder, chooseBackupFolder
+}
+
 struct SettingsView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.m3) private var m3
@@ -9,8 +21,10 @@ struct SettingsView: View {
     @State private var exportType: UTType = .json
     @State private var exportName = ""
     @State private var isExporting = false
-    @State private var isImporting = false
-    @State private var pendingImport: AppData?
+    @State private var showPicker = false
+    @State private var pickerMode: PickerMode = .backupFile
+    @State private var pendingImport: PendingRestore?
+    @State private var working = false
     @State private var confirmReset = false
     @State private var confirmDemo = false
 
@@ -98,13 +112,11 @@ struct SettingsView: View {
                     }
                 }
 
-                FormSection("Dati", footer: "I dati restano solo su questo iPhone e sopravvivono alla rifirma dell'app. Se elimini l'app vanno persi: esporta un backup ogni tanto. \(data.assets.count) oggetti · \(data.operations.count) operazioni · \(data.readings.count) letture.") {
+                backupSection(data)
+
+                FormSection("Dati", footer: "\(data.assets.count) oggetti · \(data.operations.count) operazioni · \(data.readings.count) letture · \(data.attachments.count) allegati.") {
                     VStack(spacing: 0) {
-                        actionRow("Backup JSON", icon: "externaldrive.fill") { startExport(json: true) }
-                        Divider().overlay(m3.outlineVariant).padding(.leading, 56)
-                        actionRow("Importa backup JSON", icon: "square.and.arrow.down.fill") { isImporting = true }
-                        Divider().overlay(m3.outlineVariant).padding(.leading, 56)
-                        actionRow("Esporta operazioni CSV", icon: "tablecells.fill") { startExport(json: false) }
+                        actionRow("Esporta operazioni CSV", icon: "tablecells.fill") { startExport(.csv) }
                         Divider().overlay(m3.outlineVariant).padding(.leading, 56)
                         actionRow("Carica dati di esempio", icon: "sparkles") { confirmDemo = true }
                         Divider().overlay(m3.outlineVariant).padding(.leading, 56)
@@ -130,21 +142,30 @@ struct SettingsView: View {
             case .failure(let error): store.errorMessage = "Esportazione non riuscita: \(error.localizedDescription)"
             }
         }
-        .fileImporter(isPresented: $isImporting, allowedContentTypes: [.json, .plainText]) { result in
-            handleImport(result)
+        .fileImporter(isPresented: $showPicker, allowedContentTypes: pickerMode == .backupFile ? [.json, .plainText] : [.folder]) { result in
+            handlePicked(result)
+        }
+        .overlay {
+            if working {
+                ProgressView("Attendere…")
+                    .padding(24)
+                    .background(m3.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            }
         }
         .alert(
             "Sostituire tutti i dati attuali con quelli del file?",
             isPresented: Binding(get: { pendingImport != nil }, set: { if !$0 { pendingImport = nil } }),
             presenting: pendingImport
-        ) { newData in
+        ) { pending in
             Button("Sostituisci", role: .destructive) {
-                store.replaceAll(with: newData)
-                store.showToast("Dati importati")
+                store.restore(pending.data, staging: pending.staging)
+                store.showToast("Dati ripristinati")
             }
-            Button("Annulla", role: .cancel) {}
-        } message: { newData in
-            Text("Il file contiene \(newData.assets.count) oggetti e \(newData.operations.count) operazioni.")
+            Button("Annulla", role: .cancel) {
+                if let staging = pending.staging { try? FileManager.default.removeItem(at: staging) }
+            }
+        } message: { pending in
+            Text("Il backup contiene \(pending.data.assets.count) oggetti, \(pending.data.operations.count) operazioni e \(pending.data.attachments.count) allegati (\(pending.files) file trovati).")
         }
         .confirmationDialog("Cancellare TUTTI gli oggetti e lo storico?", isPresented: $confirmReset, titleVisibility: .visible) {
             Button("Cancella tutto", role: .destructive) {
@@ -241,38 +262,181 @@ struct SettingsView: View {
         )
     }
 
-    // MARK: - Import / export
+    // MARK: - Backup section
 
-    private func startExport(json: Bool) {
-        let stamp = DayDate.today().iso
-        do {
-            if json {
-                exportDocument = TextFileDocument(data: try JSONFileStore<AppData>.encoder.encode(store.data))
-                exportType = .json
-                exportName = "upkeep-backup-\(stamp)"
-            } else {
-                exportDocument = TextFileDocument(data: Data(store.data.operationsCSV().utf8))
-                exportType = .commaSeparatedText
-                exportName = "upkeep-operazioni-\(stamp)"
+    @ViewBuilder
+    private func backupSection(_ data: AppData) -> some View {
+        let auto = store.autoBackup
+        FormSection("Allegati e backup", footer: "Dati e allegati restano sull'iPhone e sopravvivono alla rifirma, ma si perdono se elimini l'app. Il backup automatico li copia in una cartella a tua scelta (es. iCloud Drive › Upkeep) a ogni modifica: da lì puoi ripristinare tutto.") {
+            M3Card {
+                VStack(alignment: .leading, spacing: 14) {
+                    M3Row("Allegati", subtitle: "\(data.attachments.count) file · \(BackupCodec.sizeText(data.attachmentsByteSize))", icon: "paperclip") {
+                        EmptyView()
+                    }
+                    Toggle(isOn: Binding(
+                        get: { auto.isEnabled },
+                        set: { on in
+                            if on {
+                                pickerMode = .chooseBackupFolder
+                                showPicker = true
+                            } else {
+                                auto.disable()
+                            }
+                        }
+                    )) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Backup automatico").font(.m3BodyLarge).foregroundStyle(m3.onSurface)
+                            Text(autoStatus(auto))
+                                .font(.m3BodySmall)
+                                .foregroundStyle(auto.lastError == nil ? m3.onSurfaceVariant : m3.error)
+                        }
+                    }
+                    .toggleStyle(.m3)
+                    if auto.isEnabled {
+                        HStack(spacing: 8) {
+                            Button("Esegui ora") { auto.run(store.data) }
+                                .buttonStyle(.m3TonalSmall)
+                                .disabled(auto.isRunning)
+                            Button("Cambia cartella") {
+                                pickerMode = .chooseBackupFolder
+                                showPicker = true
+                            }
+                            .buttonStyle(M3ButtonStyle(kind: .outlined, compact: true))
+                        }
+                    }
+                }
             }
-            isExporting = true
-        } catch {
-            store.errorMessage = "Esportazione non riuscita: \(error.localizedDescription)"
+            VStack(spacing: 0) {
+                actionRow("Backup completo (con allegati)", icon: "archivebox.fill") { startExport(.full) }
+                Divider().overlay(m3.outlineVariant).padding(.leading, 56)
+                actionRow("Backup solo dati (JSON)", icon: "externaldrive.fill") { startExport(.json) }
+                Divider().overlay(m3.outlineVariant).padding(.leading, 56)
+                actionRow("Importa un file di backup", icon: "square.and.arrow.down.fill") {
+                    pickerMode = .backupFile
+                    showPicker = true
+                }
+                Divider().overlay(m3.outlineVariant).padding(.leading, 56)
+                actionRow("Ripristina dalla cartella di backup", icon: "folder.fill.badge.gearshape") {
+                    pickerMode = .restoreFolder
+                    showPicker = true
+                }
+            }
+            .background(m3.surfaceContainerLow, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         }
     }
 
-    private func handleImport(_ result: Result<URL, Error>) {
-        switch result {
-        case .success(let url):
-            let hasAccess = url.startAccessingSecurityScopedResource()
-            defer { if hasAccess { url.stopAccessingSecurityScopedResource() } }
-            do {
-                pendingImport = try JSONFileStore<AppData>.decoder.decode(AppData.self, from: Data(contentsOf: url))
-            } catch {
-                store.errorMessage = "Impossibile importare: il file non è un backup valido di Upkeep."
+    private func autoStatus(_ auto: AutoBackup) -> String {
+        guard let folder = auto.folderName else { return "Disattivato" }
+        if let error = auto.lastError { return "Cartella “\(folder)” · errore: \(error)" }
+        if auto.isRunning { return "Cartella “\(folder)” · backup in corso…" }
+        if let last = auto.lastBackup {
+            return "Cartella “\(folder)” · ultimo: \(last.formatted(date: .abbreviated, time: .shortened))"
+        }
+        return "Cartella “\(folder)”"
+    }
+
+    // MARK: - Import / export
+
+    private enum ExportKind { case full, json, csv }
+
+    private func startExport(_ kind: ExportKind) {
+        let stamp = DayDate.today().iso
+        let snapshot = store.data
+        working = true
+        Task {
+            let result = await Task.detached(priority: .userInitiated) { () -> Result<Data, Error> in
+                do {
+                    switch kind {
+                    case .full:
+                        let files = AttachmentFiles.contents(of: snapshot.referencedFileNames)
+                        return .success(try BackupCodec.encodeFull(data: snapshot, files: files))
+                    case .json:
+                        return .success(try JSONFileStore<AppData>.encoder.encode(snapshot))
+                    case .csv:
+                        return .success(Data(snapshot.operationsCSV().utf8))
+                    }
+                } catch {
+                    return .failure(error)
+                }
+            }.value
+            working = false
+            switch result {
+            case .success(let bytes):
+                exportDocument = TextFileDocument(data: bytes)
+                switch kind {
+                case .full:
+                    exportType = .json
+                    exportName = "upkeep-backup-completo-\(stamp)"
+                case .json:
+                    exportType = .json
+                    exportName = "upkeep-backup-dati-\(stamp)"
+                case .csv:
+                    exportType = .commaSeparatedText
+                    exportName = "upkeep-operazioni-\(stamp)"
+                }
+                isExporting = true
+            case .failure(let error):
+                store.errorMessage = "Esportazione non riuscita: \(error.localizedDescription)"
             }
+        }
+    }
+
+    private func handlePicked(_ result: Result<URL, Error>) {
+        let url: URL
+        switch result {
+        case .success(let picked): url = picked
         case .failure(let error):
-            store.errorMessage = "Impossibile importare: \(error.localizedDescription)"
+            store.errorMessage = "Operazione non riuscita: \(error.localizedDescription)"
+            return
+        }
+        switch pickerMode {
+        case .chooseBackupFolder:
+            store.autoBackup.setFolder(url, data: store.data)
+        case .backupFile:
+            working = true
+            Task {
+                let loaded = await Task.detached(priority: .userInitiated) { () -> Result<PendingRestore, Error> in
+                    let access = url.startAccessingSecurityScopedResource()
+                    defer { if access { url.stopAccessingSecurityScopedResource() } }
+                    do {
+                        let decoded = try BackupCodec.decode(Data(contentsOf: url))
+                        var staging: URL?
+                        if !decoded.files.isEmpty {
+                            let dir = try AttachmentFiles.makeStagingDirectory()
+                            for (name, contents) in decoded.files {
+                                try contents.write(to: dir.appendingPathComponent(name))
+                            }
+                            staging = dir
+                        }
+                        return .success(PendingRestore(data: decoded.data, staging: staging, files: decoded.files.count))
+                    } catch {
+                        return .failure(error)
+                    }
+                }.value
+                working = false
+                switch loaded {
+                case .success(let pending): pendingImport = pending
+                case .failure: store.errorMessage = "Impossibile importare: il file non è un backup valido di Upkeep."
+                }
+            }
+        case .restoreFolder:
+            working = true
+            Task {
+                let loaded = await Task.detached(priority: .userInitiated) { () -> Result<PendingRestore, Error> in
+                    do {
+                        let read = try AutoBackup.readFolder(url)
+                        return .success(PendingRestore(data: read.data, staging: read.staging, files: read.files))
+                    } catch {
+                        return .failure(error)
+                    }
+                }.value
+                working = false
+                switch loaded {
+                case .success(let pending): pendingImport = pending
+                case .failure:
+                    store.errorMessage = "In questa cartella non c'è un backup di Upkeep (manca \(AutoBackup.dataFileName))."
+                }
+            }
         }
     }
 }

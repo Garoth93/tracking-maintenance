@@ -21,6 +21,9 @@ struct OperationFormView: View {
     @State private var noFollowUp: Bool
     @State private var confirmDelete = false
     @State private var didPrefill = false
+    @State private var operationID: String
+    @State private var attachments: [Attachment] = []
+    @State private var attachmentsLoaded = false
 
     init(assetID: String, original: OperationRecord?, presetTypeID: String?) {
         self.assetID = assetID
@@ -38,6 +41,7 @@ struct OperationFormView: View {
         _dueMeter = State(initialValue: Fmt.editable(o?.dueMeter, decimals: 1))
         _noFollowUp = State(initialValue: o?.noFollowUp ?? false)
         _didPrefill = State(initialValue: o != nil)
+        _operationID = State(initialValue: o?.id ?? newID())
     }
 
     var body: some View {
@@ -97,6 +101,10 @@ struct OperationFormView: View {
 
             if type != nil {
                 dueSection(unit: unit)
+            }
+
+            FormSection("Allegati", footer: "Fatture, ricevute, foto del lavoro: scansiona un documento o scegli foto e PDF.") {
+                AttachmentsStrip(items: $attachments, assetID: assetID, operationID: operationID, defaultKind: .invoice)
             }
 
             if original != nil {
@@ -197,6 +205,10 @@ struct OperationFormView: View {
     }
 
     private func prefill() {
+        if !attachmentsLoaded {
+            attachmentsLoaded = true
+            if let id = original?.id { attachments = store.data.attachments(ofOperation: id) }
+        }
         guard !didPrefill else { return }
         didPrefill = true
         let data = store.data
@@ -211,7 +223,7 @@ struct OperationFormView: View {
     private func buildOperation() -> OperationRecord? {
         guard let typeID else { return nil }
         let opType = store.data.operationType(typeID)
-        var op = original ?? OperationRecord(assetID: assetID, typeID: typeID, date: date)
+        var op = original ?? OperationRecord(id: operationID, assetID: assetID, typeID: typeID, date: date)
         op.typeID = typeID
         op.date = date
         op.meter = Fmt.parseNumber(meter)
@@ -234,7 +246,11 @@ struct OperationFormView: View {
     private func save() {
         guard let op = buildOperation() else { return }
         let name = store.data.operationType(op.typeID)?.name ?? "Operazione"
-        store.update { $0.saveOperation(op) }
+        let files = attachments
+        store.update { data in
+            data.saveOperation(op)
+            data.setAttachments(files, assetID: assetID, operationID: op.id)
+        }
         store.celebrate()
         store.showToast(original == nil ? "\(name) registrato" : "Operazione aggiornata")
         dismiss()

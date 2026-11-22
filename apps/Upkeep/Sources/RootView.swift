@@ -56,6 +56,9 @@ struct RootView: View {
             ), badges: [.deadlines: urgentCount])
         }
         .ignoresSafeArea(.keyboard, edges: .bottom)
+        .sheet(item: Binding(get: { store.incoming }, set: { store.incoming = $0 })) { file in
+            IncomingFileSheet(file: file)
+        }
         .animation(.spring(duration: 0.35), value: store.toast?.id)
         .sensoryFeedback(.success, trigger: store.successCount)
         .alert(

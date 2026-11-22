@@ -51,6 +51,14 @@ operazione di ogni coppia oggetto/tipo (`Deadlines.swift`). Grafica Material 3
 generata da un colore seme (`MaterialScheme`, toni CIELAB in `Palette.swift`;
 componenti in `apps/Upkeep/Sources/Components.swift`). Persistenza: un JSON in
 Application Support (`AppStore` + `JSONFileStore`), stesso formato del backup.
+Allegati (PDF/immagini) su oggetti e operazioni: record `Attachment` nel JSON,
+file in Application Support/Upkeep/Attachments/<id>.<ext> (`AttachmentFiles`);
+i file non più referenziati si cancellano solo all'avvio successivo (così
+"Annulla" funziona). Backup completo = `FullBackup` (dati + file base64);
+backup automatico in una cartella scelta dall'utente tramite bookmark
+security-scoped (`AutoBackup`, niente entitlement iCloud: l'utente installa con
+Sideloadly). PDF e immagini arrivano anche da "Condividi → Upkeep"
+(`CFBundleDocumentTypes` + `onOpenURL` → `IncomingFileSheet`).
 
 Per aggiungere un'app: creare `apps/<Nome>/project.yml` + `Sources/` +
 `Resources/`; i workflow scoprono automaticamente le cartelle in `apps/`

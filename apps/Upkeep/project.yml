@@ -20,8 +20,8 @@ settings:
     SWIFT_VERSION: "5.0"
     IPHONEOS_DEPLOYMENT_TARGET: "26.0"
     TARGETED_DEVICE_FAMILY: "1"          # iPhone only
-    MARKETING_VERSION: "1.0.0"
-    CURRENT_PROJECT_VERSION: "2"
+    MARKETING_VERSION: "1.1.0"
+    CURRENT_PROJECT_VERSION: "3"
     # Signing is intentionally empty: CI builds pass CODE_SIGNING_ALLOWED=NO,
     # the unsigned .ipa is signed later with Sideloadly/SideStore.
     CODE_SIGN_STYLE: Manual
@@ -62,6 +62,19 @@ targets:
         LSRequiresIPhoneOS: true
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: false
+        NSCameraUsageDescription: Serve per scansionare fatture e documenti e per fotografare gli oggetti da allegare.
+        # PDF and images can be shared to the app ("Condividi → Upkeep") and attached.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: PDF
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - com.adobe.pdf
+          - CFBundleTypeName: Immagine
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - public.image
 
 schemes:
   Upkeep:

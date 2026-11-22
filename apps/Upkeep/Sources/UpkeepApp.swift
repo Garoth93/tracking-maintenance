@@ -10,6 +10,7 @@ struct UpkeepApp: App {
         WindowGroup {
             ThemedRoot()
                 .environment(store)
+                .onOpenURL { store.receive(url: $0) }
                 .preferredColorScheme(store.data.settings.theme.colorScheme)
         }
         .onChange(of: scenePhase) { _, phase in

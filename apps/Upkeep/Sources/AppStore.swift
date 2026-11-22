@@ -2,6 +2,13 @@ import Foundation
 import Observation
 import UpkeepCore
 
+/// A PDF or image received from another app ("Condividi → Upkeep"), copied to a temp folder.
+struct IncomingFile: Identifiable {
+    let id = UUID()
+    let url: URL
+    let name: String
+}
+
 struct ToastMessage: Identifiable {
     let id = UUID()
     let text: String
@@ -54,6 +61,8 @@ final class AppStore {
     private(set) var successCount = 0
     var errorMessage: String?
     var selectedTab: AppTab = .objects
+    var incoming: IncomingFile?
+    let autoBackup = AutoBackup()
 
     @ObservationIgnored private let fileStore: JSONFileStore<AppData>
     @ObservationIgnored private var toastTask: Task<Void, Never>?
@@ -65,6 +74,8 @@ final class AppStore {
             if var saved = try fileStore.load() {
                 saved.ensureTypes()
                 data = saved
+                // Files of attachments deleted in the previous session (kept until now for "Annulla").
+                AttachmentFiles.sweep(keeping: saved.referencedFileNames)
             } else {
                 // First launch: built-in types, no objects (the home offers the sample data).
                 data = Defaults.empty()
@@ -104,6 +115,7 @@ final class AppStore {
             errorMessage = "Salvataggio non riuscito: \(error.localizedDescription)"
         }
         scheduleReminders()
+        autoBackup.schedule(data)
     }
 
     /// Applies a change and shows a snackbar with "Annulla" restoring the previous data.
@@ -129,6 +141,38 @@ final class AppStore {
     }
 
     func celebrate() { successCount += 1 }
+
+    /// Replaces all data with a restored backup and installs its attachment files.
+    func restore(_ newData: AppData, staging: URL?) {
+        if let staging {
+            do {
+                try AttachmentFiles.installStaged(from: staging)
+            } catch {
+                errorMessage = "Alcuni allegati non sono stati ripristinati: \(error.localizedDescription)"
+            }
+        }
+        replaceAll(with: newData)
+    }
+
+    // MARK: - Files from other apps
+
+    /// Called by `onOpenURL` when a PDF/image is shared to the app.
+    func receive(url: URL) {
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        let fm = FileManager.default
+        let folder = fm.temporaryDirectory.appendingPathComponent("Incoming-\(UUID().uuidString)", isDirectory: true)
+        let target = folder.appendingPathComponent(url.lastPathComponent)
+        do {
+            try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            try fm.copyItem(at: url, to: target)
+            // Files delivered in Documents/Inbox are ours to remove.
+            if url.path.contains("/Inbox/") { try? fm.removeItem(at: url) }
+            incoming = IncomingFile(url: target, name: url.deletingPathExtension().lastPathComponent)
+        } catch {
+            errorMessage = "Impossibile ricevere il file: \(error.localizedDescription)"
+        }
+    }
 
     // MARK: - Reminders
 

@@ -26,6 +26,11 @@ installata sull'iPhone con un account Apple gratuito tramite Sideloadly o SideSt
   anno, mese, oggetto e tipo di operazione, con €/km.
 - **Tutto parametrizzabile** dalle Opzioni: tipi di oggetto (unità, campi, componente
   sì/no) e tipi di operazione (a quali oggetti si applicano, intervallo, campi).
+- **Allegati**: fatture sulle operazioni, polizza/libretto/garanzia sugli oggetti. Scansione
+  documento (PDF multipagina), foto, PDF da File o da *Condividi → Upkeep* in Mail/Safari.
+  Anteprima, condivisione e stampa con l'anteprima di iOS.
+- **Backup automatico** in una cartella a scelta (es. iCloud Drive › Upkeep) con dati e allegati,
+  storico giornaliero degli ultimi 14 giorni e ripristino dalla cartella; backup completo in un file.
 - Tema chiaro/scuro, colore principale a scelta (palette Material generata dal colore),
   backup/ripristino JSON ed export CSV delle operazioni.
 

@@ -62,6 +62,7 @@ struct AssetDetailView: View {
                     componentsSection(asset)
                 }
                 detailsSection(asset, type: type)
+                documentsSection(asset)
                 expensesSection(asset)
                 historySection(asset)
             }
@@ -356,6 +357,44 @@ struct AssetDetailView: View {
         }
     }
 
+    // MARK: - Documents
+
+    @ViewBuilder
+    private func documentsSection(_ asset: Asset) -> some View {
+        let data = store.data
+        let fromOperations = data.operationAttachments(ofAsset: asset.id)
+        let total = data.documents(ofAsset: asset.id).count + fromOperations.count
+        SectionTitle(title: "Documenti", trailing: total > 0 ? "\(total)" : nil)
+        M3Card {
+            VStack(alignment: .leading, spacing: 14) {
+                AttachmentsStrip(
+                    items: Binding(
+                        get: { store.data.documents(ofAsset: asset.id) },
+                        set: { list in store.update { $0.setAttachments(list, assetID: asset.id, operationID: nil) } }
+                    ),
+                    assetID: asset.id,
+                    operationID: nil,
+                    defaultKind: .other
+                )
+                if !fromOperations.isEmpty {
+                    Text("Dalle operazioni")
+                        .font(.m3LabelLarge)
+                        .foregroundStyle(m3.onSurfaceVariant)
+                    AttachmentsStrip(
+                        items: .constant(fromOperations),
+                        assetID: asset.id,
+                        operationID: nil,
+                        editable: false,
+                        caption: { a in
+                            guard let op = data.operations.first(where: { $0.id == a.operationID }) else { return nil }
+                            return (data.operationType(op.typeID)?.name ?? "") + " · " + Fmt.shortDate(op.date)
+                        }
+                    )
+                }
+            }
+        }
+    }
+
     // MARK: - Expenses
 
     @ViewBuilder
@@ -494,6 +533,12 @@ struct TimelineRow: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline) {
                         Text(info.title).font(.m3TitleSmall).foregroundStyle(m3.onSurface)
+                        if info.attachments > 0 {
+                            Label("\(info.attachments)", systemImage: "paperclip")
+                                .font(.m3LabelMedium)
+                                .foregroundStyle(m3.primary)
+                                .labelStyle(CompactLabel())
+                        }
                         Spacer(minLength: 8)
                         if let cost = info.cost {
                             Text(Fmt.money(cost, symbol: store.data.settings.currencySymbol))
@@ -528,6 +573,7 @@ struct TimelineRow: View {
         let subtitle: String
         var cost: Double?
         var notes: String?
+        var attachments = 0
     }
 
     private func describe() -> Info {
@@ -550,7 +596,8 @@ struct TimelineRow: View {
                 title: t?.name ?? "Operazione",
                 subtitle: sub.joined(separator: " · "),
                 cost: o.cost,
-                notes: extra.joined(separator: " · ")
+                notes: extra.joined(separator: " · "),
+                attachments: data.attachments.filter { $0.operationID == o.id }.count
             )
         case .reading(let r):
             return Info(
