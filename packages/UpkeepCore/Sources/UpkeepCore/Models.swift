@@ -347,6 +347,7 @@ public struct AppData: Codable, Equatable, Sendable {
     public var readings: [MeterReading]
     public var operations: [OperationRecord]
     public var mountings: [Mounting]
+    public var attachments: [Attachment]
     public var settings: AppSettings
 
     public init(
@@ -356,6 +357,7 @@ public struct AppData: Codable, Equatable, Sendable {
         readings: [MeterReading] = [],
         operations: [OperationRecord] = [],
         mountings: [Mounting] = [],
+        attachments: [Attachment] = [],
         settings: AppSettings = AppSettings()
     ) {
         version = AppData.currentVersion
@@ -365,11 +367,12 @@ public struct AppData: Codable, Equatable, Sendable {
         self.readings = readings
         self.operations = operations
         self.mountings = mountings
+        self.attachments = attachments
         self.settings = settings
     }
 
     enum CodingKeys: String, CodingKey {
-        case version, assetTypes, operationTypes, assets, readings, operations, mountings, settings
+        case version, assetTypes, operationTypes, assets, readings, operations, mountings, attachments, settings
     }
 
     public init(from decoder: Decoder) throws {
@@ -382,6 +385,7 @@ public struct AppData: Codable, Equatable, Sendable {
         readings = try c.decodeIfPresent([MeterReading].self, forKey: .readings) ?? []
         operations = try c.decodeIfPresent([OperationRecord].self, forKey: .operations) ?? []
         mountings = try c.decodeIfPresent([Mounting].self, forKey: .mountings) ?? []
+        attachments = try c.decodeIfPresent([Attachment].self, forKey: .attachments) ?? []
         settings = try c.decodeIfPresent(AppSettings.self, forKey: .settings) ?? AppSettings()
     }
 }

@@ -82,6 +82,7 @@ extension AppData {
         readings.removeAll { $0.assetID == id }
         operations.removeAll { $0.assetID == id }
         mountings.removeAll { $0.hostID == id || $0.componentID == id }
+        attachments.removeAll { $0.assetID == id }
     }
 
     public mutating func setArchived(_ archived: Bool, assetID: String, today: DayDate) {
@@ -126,6 +127,7 @@ extension AppData {
 
     public mutating func deleteOperation(id: String) {
         operations.removeAll { $0.id == id }
+        attachments.removeAll { $0.operationID == id }
     }
 
     // MARK: Mounting
