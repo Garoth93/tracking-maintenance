@@ -61,10 +61,10 @@ struct AttachmentTile: View {
                     if attachment.isPDF {
                         Text("PDF")
                             .font(.system(size: 9, weight: .heavy, design: .rounded))
-                            .foregroundStyle(m3.onError)
+                            .foregroundStyle(m3.onErrorContainer)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 2)
-                            .background(m3.error, in: Capsule())
+                            .background(m3.errorContainer, in: Capsule())
                             .padding(6)
                     }
                 }
