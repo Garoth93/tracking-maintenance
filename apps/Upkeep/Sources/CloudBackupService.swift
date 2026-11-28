@@ -11,7 +11,7 @@ import UpkeepCore
 @MainActor
 @Observable
 final class CloudBackupService {
-    static let refreshTaskID = "com.garoth93.upkeep.backup"
+    nonisolated static let refreshTaskID = "com.garoth93.upkeep.backup"
 
     /// nil = not checked yet; false = iCloud off / not signed in / sideloaded build.
     private(set) var available: Bool?
