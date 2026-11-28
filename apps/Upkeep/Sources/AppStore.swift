@@ -9,6 +9,11 @@ struct IncomingFile: Identifiable {
     let name: String
 }
 
+struct CloudRestoreRequest: Identifiable {
+    let id = UUID()
+    let firstLaunch: Bool
+}
+
 struct ToastMessage: Identifiable {
     let id = UUID()
     let text: String
@@ -62,7 +67,12 @@ final class AppStore {
     var errorMessage: String?
     var selectedTab: AppTab = .objects
     var incoming: IncomingFile?
-    let autoBackup = AutoBackup()
+    /// Guided restore from iCloud (first launch with an empty app, or from Opzioni).
+    var cloudRestore: CloudRestoreRequest?
+    let cloud = CloudBackupService()
+
+    /// The single store of the app (also used by the background refresh task).
+    static let shared = AppStore()
 
     @ObservationIgnored private let fileStore: JSONFileStore<AppData>
     @ObservationIgnored private var toastTask: Task<Void, Never>?
@@ -115,7 +125,7 @@ final class AppStore {
             errorMessage = "Salvataggio non riuscito: \(error.localizedDescription)"
         }
         scheduleReminders()
-        autoBackup.schedule(data)
+        cloud.schedule(data)
     }
 
     /// Applies a change and shows a snackbar with "Annulla" restoring the previous data.
@@ -141,6 +151,14 @@ final class AppStore {
     }
 
     func celebrate() { successCount += 1 }
+
+    /// At launch: if the app is empty and iCloud has backups, propose the restore once.
+    func offerCloudRestoreIfNeeded() async {
+        guard data.assets.isEmpty, cloudRestore == nil else { return }
+        if await cloud.shouldOfferRestore(appIsEmpty: data.assets.isEmpty), data.assets.isEmpty {
+            cloudRestore = CloudRestoreRequest(firstLaunch: true)
+        }
+    }
 
     /// Replaces all data with a restored backup and installs its attachment files.
     func restore(_ newData: AppData, staging: URL?) {

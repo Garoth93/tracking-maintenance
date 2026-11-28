@@ -158,12 +158,15 @@ public struct FullBackup: Codable, Sendable {
 }
 
 public enum BackupCodec {
-    /// Reads either a full backup (data + files) or a plain data backup.
+    /// Reads a full backup (data + files), an iCloud backup (`BackupFile`) or a plain data backup.
     public static func decode(_ raw: Data) throws -> (data: AppData, files: [String: Data]) {
         let decoder = JSONFileStore<AppData>.decoder
         if let full = try? decoder.decode(FullBackup.self, from: raw), full.format == FullBackup.formatID {
             let wanted = full.data.referencedFileNames
             return (full.data, full.files.filter { wanted.contains($0.key) && isSafeFileName($0.key) })
+        }
+        if let file = try? decoder.decode(BackupFile.self, from: raw), file.app == BackupFile.appID {
+            return (file.data, [:])
         }
         return (try decoder.decode(AppData.self, from: raw), [:])
     }

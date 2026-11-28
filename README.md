@@ -2,10 +2,11 @@
 
 App iOS nativa (Swift + SwiftUI, grafica Material 3) per tenere il registro di
 auto, moto, bici, sci, gomme, caldaia e qualunque oggetto abbia bisogno di
-manutenzioni o scadenze. Sviluppata senza Mac: compilata da GitHub Actions e
-installata sull'iPhone con un account Apple gratuito tramite Sideloadly o SideStore.
+manutenzioni o scadenze. Sviluppata senza Mac: compilata e firmata da GitHub
+Actions e installata sull'iPhone con **TestFlight**.
 
-[![build-ipa](https://github.com/Garoth93/tracking-maintenance/actions/workflows/build-ipa.yml/badge.svg)](https://github.com/Garoth93/tracking-maintenance/actions/workflows/build-ipa.yml)
+[![testflight](https://github.com/Garoth93/tracking-maintenance/actions/workflows/testflight.yml/badge.svg)](https://github.com/Garoth93/tracking-maintenance/actions/workflows/testflight.yml)
+[![build-simulator](https://github.com/Garoth93/tracking-maintenance/actions/workflows/build-simulator.yml/badge.svg)](https://github.com/Garoth93/tracking-maintenance/actions/workflows/build-simulator.yml)
 [![test-linux](https://github.com/Garoth93/tracking-maintenance/actions/workflows/test-linux.yml/badge.svg)](https://github.com/Garoth93/tracking-maintenance/actions/workflows/test-linux.yml)
 
 ## Cosa fa
@@ -29,10 +30,12 @@ installata sull'iPhone con un account Apple gratuito tramite Sideloadly o SideSt
 - **Allegati**: fatture sulle operazioni, polizza/libretto/garanzia sugli oggetti. Scansione
   documento (PDF multipagina), foto, PDF da File o da *Condividi → Upkeep* in Mail/Safari.
   Anteprima, condivisione e stampa con l'anteprima di iOS.
-- **Backup automatico** in una cartella a scelta (es. iCloud Drive › Upkeep) con dati e allegati,
-  storico giornaliero degli ultimi 14 giorni e ripristino dalla cartella; backup completo in un file.
+- **Backup su iCloud Drive** automatico in *iCloud Drive › Backup › Upkeep* (visibile nell'app File):
+  uno al giorno per 30 giorni più l'ultimo, scritto quando cambi qualcosa, quando chiudi l'app
+  e in background. Foto e documenti allegati solo se li includi dalle Opzioni. Ripristino dalle
+  Opzioni o proposto al primo avvio se l'app è vuota.
 - Tema chiaro/scuro, colore principale a scelta (palette Material generata dal colore),
-  backup/ripristino JSON ed export CSV delle operazioni.
+  backup completo o solo dati in un file, import ed export CSV delle operazioni.
 
 Al primo avvio l'app è vuota con i tipi predefiniti; dalla home puoi caricare i
 **dati di esempio** (auto con gomme estive/invernali, bici, sci, caldaia) per provarla.
@@ -48,27 +51,31 @@ CLAUDE.md             convenzioni e regole di lavoro per Claude Code
 
 ## Installare l'app sull'iPhone
 
-### 1. Scaricare il `.ipa`
+**TestFlight** (normale): Actions › **testflight** › *Run workflow*, oppure un push
+che tocca `apps/` o `packages/`. Il workflow firma l'app, la carica su App Store
+Connect e dopo 5-30 minuti di elaborazione compare nell'app **TestFlight**
+dell'iPhone (gruppo di test interno). Ogni ~60 giorni parte da solo per
+rinnovare la build: TestFlight le fa scadere dopo 90 giorni.
 
-1. Pagina **Actions** della repo → workflow **build-ipa**.
-2. Apri l'ultimo run verde (o avvialo con **Run workflow**).
-3. In fondo alla pagina, sezione **Artifacts**, scarica `Upkeep-unsigned-ipa`
-   (uno zip che contiene `Upkeep-unsigned.ipa`) ed estrailo. Resta disponibile 30 giorni.
+**Sideloadly** (solo ripiego): Actions › **build-ipa** › artifact
+`Upkeep-unsigned-ipa`, poi Sideloadly con il tuo Apple ID. Questa installazione
+non ha il backup su iCloud (in Opzioni lo vedi come "non disponibile"): usa
+*Backup completo* per salvare i dati a mano.
 
-### 2. Firmare e installare con Sideloadly
+### Configurazione una tantum (già fatta)
 
-1. Collega l'iPhone via USB, sbloccalo e scegli "Autorizza".
-2. Apri Sideloadly, trascina `Upkeep-unsigned.ipa` nella finestra.
-3. Inserisci il tuo Apple ID (account gratuito) e premi **Start**.
-4. Sull'iPhone: Impostazioni → Generali → **VPN e gestione dispositivo** → il tuo
-   Apple ID → **Autorizza**. Serve anche la **Modalità sviluppatore** attiva
-   (Impostazioni → Privacy e sicurezza).
+- developer.apple.com: App ID `com.garoth93.upkeep` con **iCloud** e il container
+  condiviso `iCloud.com.garoth93.backup` spuntato (niente App Group, niente push).
+- App Store Connect: scheda dell'app con ID pacchetto `com.garoth93.upkeep`,
+  gruppo TestFlight interno (ed eventualmente esterno, con le informazioni per i
+  test e l'[informativa sulla privacy](PRIVACY.md)).
+- Secrets della repo: `APPLE_TEAM_ID`, `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8`
+  (chiave API App Store Connect con ruolo Admin).
 
-### 3. Limiti dell'account gratuito
+### Dati e backup
 
-- La firma scade dopo **7 giorni**: rifirma lo stesso `.ipa` con Sideloadly (i dati restano,
-  il bundle ID `com.garoth93.upkeep` non cambia). SideStore può rifirmare dal telefono.
-- Massimo 3 app firmate contemporaneamente per Apple ID.
-- Le notifiche **locali** (promemoria scadenze) funzionano; iCloud no.
-- I dati stanno nella sandbox dell'app: **si perdono se elimini l'app**. Usa
-  Opzioni → *Backup JSON* ogni tanto.
+I dati stanno sull'iPhone, nella sandbox dell'app. Il backup automatico su
+iCloud Drive (Opzioni › *Backup su iCloud*) li copia in *iCloud Drive › Backup ›
+Upkeep*: se reinstalli l'app o cambi iPhone, al primo avvio Upkeep propone di
+ripristinarli. Foto e documenti allegati vanno su iCloud solo se attivi
+*Includi foto e documenti*.

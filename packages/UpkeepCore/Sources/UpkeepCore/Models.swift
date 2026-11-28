@@ -295,6 +295,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var notificationsEnabled: Bool
     public var notifyDaysBefore: Int
     public var notifyHour: Int
+    /// Automatic backup in iCloud Drive › Backup › Upkeep.
+    public var iCloudBackup: Bool
+    /// Also copy attached photos and documents to iCloud (off by default).
+    public var iCloudBackupAttachments: Bool
 
     public init(
         theme: ThemeMode = .auto,
@@ -304,7 +308,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
         currencySymbol: String = "€",
         notificationsEnabled: Bool = false,
         notifyDaysBefore: Int = 7,
-        notifyHour: Int = 9
+        notifyHour: Int = 9,
+        iCloudBackup: Bool = true,
+        iCloudBackupAttachments: Bool = false
     ) {
         self.theme = theme
         self.accent = accent
@@ -314,10 +320,13 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.notificationsEnabled = notificationsEnabled
         self.notifyDaysBefore = notifyDaysBefore
         self.notifyHour = notifyHour
+        self.iCloudBackup = iCloudBackup
+        self.iCloudBackupAttachments = iCloudBackupAttachments
     }
 
     enum CodingKeys: String, CodingKey {
         case theme, accent, soonDays, soonMeterPercent, currencySymbol, notificationsEnabled, notifyDaysBefore, notifyHour
+        case iCloudBackup, iCloudBackupAttachments
     }
 
     public init(from decoder: Decoder) throws {
@@ -331,6 +340,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         notificationsEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .notificationsEnabled)) ?? d.notificationsEnabled
         notifyDaysBefore = (try? c.decodeIfPresent(Int.self, forKey: .notifyDaysBefore)) ?? d.notifyDaysBefore
         notifyHour = (try? c.decodeIfPresent(Int.self, forKey: .notifyHour)) ?? d.notifyHour
+        iCloudBackup = (try? c.decodeIfPresent(Bool.self, forKey: .iCloudBackup)) ?? d.iCloudBackup
+        iCloudBackupAttachments = (try? c.decodeIfPresent(Bool.self, forKey: .iCloudBackupAttachments)) ?? d.iCloudBackupAttachments
     }
 }
 

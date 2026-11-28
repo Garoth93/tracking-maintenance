@@ -59,6 +59,13 @@ struct RootView: View {
         .sheet(item: Binding(get: { store.incoming }, set: { store.incoming = $0 })) { file in
             IncomingFileSheet(file: file)
         }
+        .sheet(item: Binding(get: { store.cloudRestore }, set: { store.cloudRestore = $0 })) { request in
+            CloudRestoreView(firstLaunch: request.firstLaunch)
+        }
+        .task {
+            await store.cloud.checkAvailability()
+            await store.offerCloudRestoreIfNeeded()
+        }
         .animation(.spring(duration: 0.35), value: store.toast?.id)
         .sensoryFeedback(.success, trigger: store.successCount)
         .alert(

@@ -3,7 +3,7 @@ import UpkeepCore
 
 @main
 struct UpkeepApp: App {
-    @State private var store = AppStore()
+    @State private var store = AppStore.shared
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
@@ -14,10 +14,20 @@ struct UpkeepApp: App {
                 .preferredColorScheme(store.data.settings.theme.colorScheme)
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active {
+            switch phase {
+            case .active:
                 store.refreshToday()
                 store.scheduleReminders()
+            case .background:
+                // Last chance to save to iCloud before iOS suspends the app.
+                Task { await store.cloud.backup(store.data, force: false) }
+                CloudBackupService.scheduleBackgroundRefresh()
+            default:
+                break
             }
+        }
+        .backgroundTask(.appRefresh(CloudBackupService.refreshTaskID)) {
+            await CloudBackupService.backgroundRefresh()
         }
     }
 }

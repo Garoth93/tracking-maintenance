@@ -10,10 +10,6 @@ struct PendingRestore {
     let files: Int
 }
 
-enum PickerMode {
-    case backupFile, restoreFolder, chooseBackupFolder
-}
-
 struct SettingsView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.m3) private var m3
@@ -22,7 +18,6 @@ struct SettingsView: View {
     @State private var exportName = ""
     @State private var isExporting = false
     @State private var showPicker = false
-    @State private var pickerMode: PickerMode = .backupFile
     @State private var pendingImport: PendingRestore?
     @State private var working = false
     @State private var confirmReset = false
@@ -142,7 +137,7 @@ struct SettingsView: View {
             case .failure(let error): store.errorMessage = "Esportazione non riuscita: \(error.localizedDescription)"
             }
         }
-        .fileImporter(isPresented: $showPicker, allowedContentTypes: pickerMode == .backupFile ? [.json, .plainText] : [.folder]) { result in
+        .fileImporter(isPresented: $showPicker, allowedContentTypes: [.json, .plainText]) { result in
             handlePicked(result)
         }
         .overlay {
@@ -266,73 +261,72 @@ struct SettingsView: View {
 
     @ViewBuilder
     private func backupSection(_ data: AppData) -> some View {
-        let auto = store.autoBackup
-        FormSection("Allegati e backup", footer: "Dati e allegati restano sull'iPhone e sopravvivono alla rifirma, ma si perdono se elimini l'app. Il backup automatico li copia in una cartella a tua scelta (es. iCloud Drive › Upkeep) a ogni modifica: da lì puoi ripristinare tutto.") {
+        let cloud = store.cloud
+        let settings = data.settings
+        FormSection("Backup su iCloud", footer: "I backup vanno in iCloud Drive › Backup › Upkeep (visibile nell'app File): uno al giorno per 30 giorni più l'ultimo, scritti quando cambi qualcosa e quando chiudi l'app. Contengono oggetti, operazioni, km, componenti, tipi e impostazioni; foto e documenti solo se li includi.") {
             M3Card {
                 VStack(alignment: .leading, spacing: 14) {
-                    M3Row("Allegati", subtitle: "\(data.attachments.count) file · \(BackupCodec.sizeText(data.attachmentsByteSize))", icon: "paperclip") {
-                        EmptyView()
-                    }
-                    Toggle(isOn: Binding(
-                        get: { auto.isEnabled },
-                        set: { on in
-                            if on {
-                                pickerMode = .chooseBackupFolder
-                                showPicker = true
-                            } else {
-                                auto.disable()
-                            }
-                        }
-                    )) {
+                    Toggle(isOn: binding(\.iCloudBackup)) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Backup automatico").font(.m3BodyLarge).foregroundStyle(m3.onSurface)
-                            Text(autoStatus(auto))
+                            Label("Backup automatico", systemImage: "icloud").font(.m3BodyLarge).foregroundStyle(m3.onSurface)
+                            Text(cloudStatus(cloud, enabled: settings.iCloudBackup))
                                 .font(.m3BodySmall)
-                                .foregroundStyle(auto.lastError == nil ? m3.onSurfaceVariant : m3.error)
+                                .foregroundStyle(cloud.lastError == nil && cloud.available != false ? m3.onSurfaceVariant : m3.error)
                         }
                     }
                     .toggleStyle(.m3)
-                    if auto.isEnabled {
-                        HStack(spacing: 8) {
-                            Button("Esegui ora") { auto.run(store.data) }
-                                .buttonStyle(.m3TonalSmall)
-                                .disabled(auto.isRunning)
-                            Button("Cambia cartella") {
-                                pickerMode = .chooseBackupFolder
-                                showPicker = true
-                            }
-                            .buttonStyle(M3ButtonStyle(kind: .outlined, compact: true))
+                    Toggle(isOn: binding(\.iCloudBackupAttachments)) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Label("Includi foto e documenti", systemImage: "paperclip").font(.m3BodyLarge).foregroundStyle(m3.onSurface)
+                            Text("\(data.attachments.count) allegati · \(BackupCodec.sizeText(data.attachmentsByteSize)) · occupano spazio su iCloud")
+                                .font(.m3BodySmall)
+                                .foregroundStyle(m3.onSurfaceVariant)
                         }
+                    }
+                    .toggleStyle(.m3)
+                    .disabled(!settings.iCloudBackup)
+                    HStack(spacing: 8) {
+                        Button {
+                            Task {
+                                if await cloud.backup(store.data, force: true) { store.showToast("Backup su iCloud completato") }
+                            }
+                        } label: {
+                            Label("Backup ora", systemImage: "icloud.and.arrow.up")
+                        }
+                        .buttonStyle(.m3TonalSmall)
+                        .disabled(cloud.isWorking)
+                        Button {
+                            store.cloudRestore = CloudRestoreRequest(firstLaunch: false)
+                        } label: {
+                            Label("Ripristina", systemImage: "icloud.and.arrow.down")
+                        }
+                        .buttonStyle(M3ButtonStyle(kind: .outlined, compact: true))
+                        if cloud.isWorking { ProgressView().controlSize(.small) }
                     }
                 }
             }
+        }
+        FormSection("Esporta e importa", footer: "Per spostare i dati a mano o tenerne una copia altrove. L'import accetta anche i file di backup di iCloud.") {
             VStack(spacing: 0) {
                 actionRow("Backup completo (con allegati)", icon: "archivebox.fill") { startExport(.full) }
                 Divider().overlay(m3.outlineVariant).padding(.leading, 56)
                 actionRow("Backup solo dati (JSON)", icon: "externaldrive.fill") { startExport(.json) }
                 Divider().overlay(m3.outlineVariant).padding(.leading, 56)
-                actionRow("Importa un file di backup", icon: "square.and.arrow.down.fill") {
-                    pickerMode = .backupFile
-                    showPicker = true
-                }
-                Divider().overlay(m3.outlineVariant).padding(.leading, 56)
-                actionRow("Ripristina dalla cartella di backup", icon: "folder.fill.badge.gearshape") {
-                    pickerMode = .restoreFolder
-                    showPicker = true
-                }
+                actionRow("Importa un file di backup", icon: "square.and.arrow.down.fill") { showPicker = true }
             }
             .background(m3.surfaceContainerLow, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         }
     }
 
-    private func autoStatus(_ auto: AutoBackup) -> String {
-        guard let folder = auto.folderName else { return "Disattivato" }
-        if let error = auto.lastError { return "Cartella “\(folder)” · errore: \(error)" }
-        if auto.isRunning { return "Cartella “\(folder)” · backup in corso…" }
-        if let last = auto.lastBackup {
-            return "Cartella “\(folder)” · ultimo: \(last.formatted(date: .abbreviated, time: .shortened))"
+    private func cloudStatus(_ cloud: CloudBackupService, enabled: Bool) -> String {
+        if cloud.available == false {
+            return "iCloud Drive non disponibile: accedi a iCloud e attiva iCloud Drive (non funziona nelle installazioni con Sideloadly)."
         }
-        return "Cartella “\(folder)”"
+        if let error = cloud.lastError { return error }
+        if !enabled { return "Disattivato" }
+        if cloud.isWorking { return "Backup in corso…" }
+        if let last = cloud.lastBackupAt { return "Ultimo backup: \(last.formatted(date: .abbreviated, time: .shortened))" }
+        return "Nessun backup ancora"
     }
 
     // MARK: - Import / export
@@ -389,53 +383,30 @@ struct SettingsView: View {
             store.errorMessage = "Operazione non riuscita: \(error.localizedDescription)"
             return
         }
-        switch pickerMode {
-        case .chooseBackupFolder:
-            store.autoBackup.setFolder(url, data: store.data)
-        case .backupFile:
-            working = true
-            Task {
-                let loaded = await Task.detached(priority: .userInitiated) { () -> Result<PendingRestore, Error> in
-                    let access = url.startAccessingSecurityScopedResource()
-                    defer { if access { url.stopAccessingSecurityScopedResource() } }
-                    do {
-                        let decoded = try BackupCodec.decode(Data(contentsOf: url))
-                        var staging: URL?
-                        if !decoded.files.isEmpty {
-                            let dir = try AttachmentFiles.makeStagingDirectory()
-                            for (name, contents) in decoded.files {
-                                try contents.write(to: dir.appendingPathComponent(name))
-                            }
-                            staging = dir
+        working = true
+        Task {
+            let loaded = await Task.detached(priority: .userInitiated) { () -> Result<PendingRestore, Error> in
+                let access = url.startAccessingSecurityScopedResource()
+                defer { if access { url.stopAccessingSecurityScopedResource() } }
+                do {
+                    let decoded = try BackupCodec.decode(Data(contentsOf: url))
+                    var staging: URL?
+                    if !decoded.files.isEmpty {
+                        let dir = try AttachmentFiles.makeStagingDirectory()
+                        for (name, contents) in decoded.files {
+                            try contents.write(to: dir.appendingPathComponent(name))
                         }
-                        return .success(PendingRestore(data: decoded.data, staging: staging, files: decoded.files.count))
-                    } catch {
-                        return .failure(error)
+                        staging = dir
                     }
-                }.value
-                working = false
-                switch loaded {
-                case .success(let pending): pendingImport = pending
-                case .failure: store.errorMessage = "Impossibile importare: il file non è un backup valido di Upkeep."
+                    return .success(PendingRestore(data: decoded.data, staging: staging, files: decoded.files.count))
+                } catch {
+                    return .failure(error)
                 }
-            }
-        case .restoreFolder:
-            working = true
-            Task {
-                let loaded = await Task.detached(priority: .userInitiated) { () -> Result<PendingRestore, Error> in
-                    do {
-                        let read = try AutoBackup.readFolder(url)
-                        return .success(PendingRestore(data: read.data, staging: read.staging, files: read.files))
-                    } catch {
-                        return .failure(error)
-                    }
-                }.value
-                working = false
-                switch loaded {
-                case .success(let pending): pendingImport = pending
-                case .failure:
-                    store.errorMessage = "In questa cartella non c'è un backup di Upkeep (manca \(AutoBackup.dataFileName))."
-                }
+            }.value
+            working = false
+            switch loaded {
+            case .success(let pending): pendingImport = pending
+            case .failure: store.errorMessage = "Impossibile importare: il file non è un backup valido di Upkeep."
             }
         }
     }

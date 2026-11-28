@@ -238,7 +238,7 @@ struct AttachmentsStrip: View {
 
     private func open(_ a: Attachment) {
         guard AttachmentFiles.exists(a) else {
-            store.errorMessage = "Il file di “\(a.name)” non è su questo iPhone. Ripristinalo da un backup completo o dalla cartella di backup."
+            store.errorMessage = "Il file di “\(a.name)” non è su questo iPhone. Ripristinalo da un backup completo o da un backup iCloud che include gli allegati."
             return
         }
         previewItems = items.filter(AttachmentFiles.exists).map(AttachmentFiles.previewURL(for:))
