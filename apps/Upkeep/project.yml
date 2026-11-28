@@ -22,8 +22,11 @@ settings:
     TARGETED_DEVICE_FAMILY: "1"          # iPhone only
     MARKETING_VERSION: "1.1.0"
     CURRENT_PROJECT_VERSION: "3"
-    # Signing is intentionally empty: CI builds pass CODE_SIGNING_ALLOWED=NO,
-    # the unsigned .ipa is signed later with Sideloadly/SideStore.
+    # Signing is empty here on purpose:
+    # - testflight.yml overrides it on the command line (Automatic, team from
+    #   the APPLE_TEAM_ID secret, profiles via the App Store Connect API key);
+    # - build-ipa.yml (Sideloadly fallback) builds with CODE_SIGNING_ALLOWED=NO
+    #   and ad-hoc signs with the .entitlements files.
     CODE_SIGN_STYLE: Manual
     CODE_SIGN_IDENTITY: ""
     DEVELOPMENT_TEAM: ""
@@ -57,12 +60,17 @@ targets:
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
+        # Portrait only: App Store validation (error 90474) requires full screen
+        # (no iPad multitasking) unless all four orientations are listed.
+        UIRequiresFullScreen: true
         UIApplicationSupportsIndirectInputEvents: true
         ITSAppUsesNonExemptEncryption: false
         LSRequiresIPhoneOS: true
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: false
-        NSCameraUsageDescription: Serve per scansionare fatture e documenti e per fotografare gli oggetti da allegare.
+        NSCameraUsageDescription: Upkeep usa la fotocamera solo per scansionare fatture e documenti e per fotografare ciò che vuoi allegare.
+        NSPhotoLibraryUsageDescription: Upkeep apre solo le foto che scegli, per allegarle a un oggetto o a un'operazione.
+        NSPhotoLibraryAddUsageDescription: Upkeep salva nella libreria foto solo le immagini allegate che decidi di salvare.
         # PDF and images can be shared to the app ("Condividi → Upkeep") and attached.
         CFBundleDocumentTypes:
           - CFBundleTypeName: PDF
