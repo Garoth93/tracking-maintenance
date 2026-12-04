@@ -81,6 +81,7 @@ struct RootView: View {
 
     private var urgentCount: Int {
         store.data.deadlines(today: store.today).filter { $0.status != .ok }.count
+            + store.data.seasonalSwaps(today: store.today).count
     }
 
     private func pathBinding(_ tab: AppTab) -> Binding<[Route]> {
@@ -98,7 +99,8 @@ struct RootView: View {
     }
 }
 
-/// Material 3 navigation bar with the pill indicator.
+/// Material 3 Expressive floating navigation bar: a pill toolbar where the
+/// selected destination expands into a filled pill with its label.
 struct M3NavigationBar: View {
     @Environment(\.m3) private var m3
     @Binding var selection: AppTab
@@ -106,51 +108,61 @@ struct M3NavigationBar: View {
     @Namespace private var indicator
 
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 4) {
             ForEach(AppTab.allCases) { tab in
                 let selected = selection == tab
                 Button {
-                    withAnimation(.spring(duration: 0.35, bounce: 0.25)) { selection = tab }
+                    withAnimation(.spring(duration: 0.45, bounce: 0.4)) { selection = tab }
                 } label: {
-                    VStack(spacing: 4) {
-                        ZStack {
-                            if selected {
-                                Capsule()
-                                    .fill(m3.secondaryContainer)
-                                    .matchedGeometryEffect(id: "pill", in: indicator)
-                            }
-                            Image(systemName: selected ? tab.selectedIcon : tab.icon)
-                                .font(.system(size: 19, weight: selected ? .semibold : .regular))
-                                .foregroundStyle(selected ? m3.onSecondaryContainer : m3.onSurfaceVariant)
-                                .symbolEffect(.bounce, value: selected)
+                    HStack(spacing: 8) {
+                        Image(systemName: selected ? tab.selectedIcon : tab.icon)
+                            .font(.system(size: 19, weight: selected ? .bold : .semibold))
+                            .symbolEffect(.bounce, value: selected)
+                        if selected {
+                            Text(tab.title)
+                                .font(.m3LabelLarge)
+                                .lineLimit(1)
+                                .fixedSize()
+                                .transition(.scale(scale: 0.6, anchor: .leading).combined(with: .opacity))
                         }
-                        .frame(width: 60, height: 32)
-                        .overlay(alignment: .topTrailing) {
-                            if let n = badges[tab], n > 0 {
-                                Text("\(n)")
-                                    .font(.system(size: 10, weight: .bold, design: .rounded))
-                                    .foregroundStyle(m3.onPrimary)
-                                    .padding(.horizontal, 5)
-                                    .frame(minWidth: 16, minHeight: 16)
-                                    .background(m3.error, in: Capsule())
-                                    .offset(x: -6, y: -2)
-                            }
-                        }
-                        Text(tab.title)
-                            .font(.m3LabelMedium)
-                            .foregroundStyle(selected ? m3.onSurface : m3.onSurfaceVariant)
                     }
-                    .frame(maxWidth: .infinity)
-                    .contentShape(Rectangle())
+                    .foregroundStyle(selected ? m3.onPrimary : m3.onSurfaceVariant)
+                    .padding(.horizontal, selected ? 20 : 0)
+                    .frame(minWidth: 54, maxWidth: selected ? .infinity : 54, minHeight: 54)
+                    .background {
+                        if selected {
+                            Capsule()
+                                .fill(m3.primary)
+                                .matchedGeometryEffect(id: "pill", in: indicator)
+                        }
+                    }
+                    .overlay(alignment: .topTrailing) {
+                        if let n = badges[tab], n > 0 {
+                            Text("\(n)")
+                                .font(.system(size: 11, weight: .black, design: .rounded))
+                                .foregroundStyle(m3.onTertiaryContainer)
+                                .padding(.horizontal, 5)
+                                .frame(minWidth: 19, minHeight: 19)
+                                .background(m3.tertiaryContainer, in: Capsule())
+                                .overlay(Capsule().strokeBorder(m3.surfaceContainerHigh, lineWidth: 2))
+                                .offset(x: 2, y: -2)
+                        }
+                    }
+                    .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressableStyle())
                 .accessibilityLabel(tab.title)
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
-        .padding(.top, 10)
-        .padding(.bottom, 4)
-        .background(m3.surfaceContainer.ignoresSafeArea(edges: .bottom))
+        .padding(6)
+        .background(m3.surfaceContainerHigh, in: Capsule())
+        .shadow(color: .black.opacity(m3.dark ? 0.5 : 0.14), radius: 14, y: 6)
+        .padding(.horizontal, 18)
+        .padding(.top, 6)
+        .padding(.bottom, 6)
+        .frame(maxWidth: .infinity)
+        .background(m3.surface.ignoresSafeArea(edges: .bottom))
     }
 }
 

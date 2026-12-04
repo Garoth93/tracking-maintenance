@@ -16,7 +16,7 @@ struct ExpensesView: View {
 
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                ScreenHeader(title: "Spese", subtitle: year.map { "Anno \($0)" } ?? "Da sempre")
+                ScreenHeader(title: "Spese", subtitle: year.map { "Anno \($0)" } ?? "Da sempre", shape: .gem)
 
                 if report.years.isEmpty {
                     M3Card(padding: 20) {

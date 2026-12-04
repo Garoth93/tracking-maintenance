@@ -11,7 +11,7 @@ struct M3Card<Content: View>: View {
     var corner: CGFloat
     let content: Content
 
-    init(color: Color? = nil, padding: CGFloat = 16, corner: CGFloat = 24, @ViewBuilder content: () -> Content) {
+    init(color: Color? = nil, padding: CGFloat = 16, corner: CGFloat = 28, @ViewBuilder content: () -> Content) {
         self.color = color
         self.padding = padding
         self.corner = corner
@@ -48,23 +48,27 @@ struct CookieShape: Shape {
     }
 }
 
-/// Icon on a tonal rounded square.
+/// Icon on a tonal shape (rounded square by default, or an Expressive shape).
 struct IconBadge: View {
     let icon: String
     let tones: Tones
     var size: CGFloat = 44
     var cookie = false
+    var shape: ExpressiveShape?
+    /// Filled with the accent color (white icon) instead of the container.
+    var vivid = false
 
     var body: some View {
+        let kind: ExpressiveShape? = shape ?? (cookie ? ExpressiveShape.cookie9 : nil)
         Image(systemName: icon)
-            .font(.system(size: size * 0.44, weight: .semibold))
-            .foregroundStyle(tones.onContainer)
+            .font(.system(size: size * 0.42, weight: .bold))
+            .foregroundStyle(vivid ? tones.onAccent : tones.onContainer)
             .frame(width: size, height: size)
             .background {
-                if cookie {
-                    CookieShape().fill(tones.container)
+                if let kind {
+                    PolarShape(kind: kind).fill(vivid ? tones.accent : tones.container)
                 } else {
-                    RoundedRectangle(cornerRadius: size * 0.34, style: .continuous).fill(tones.container)
+                    RoundedRectangle(cornerRadius: size * 0.34, style: .continuous).fill(vivid ? tones.accent : tones.container)
                 }
             }
     }
@@ -206,10 +210,10 @@ struct FAB: View {
                     Text(label).font(.m3LabelLarge)
                 }
             }
-            .padding(.horizontal, label == nil ? 0 : 20)
-            .frame(minWidth: 60, minHeight: 60)
+            .padding(.horizontal, label == nil ? 0 : 24)
+            .frame(minWidth: 72, minHeight: 72)
             .foregroundStyle(m3.onPrimaryContainer)
-            .background(m3.primaryContainer, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .background(m3.primaryContainer, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
             .shadow(color: .black.opacity(m3.dark ? 0.4 : 0.16), radius: 10, y: 5)
         }
         .buttonStyle(PressableStyle())
@@ -272,26 +276,45 @@ struct StatusPill: View {
 
 // MARK: - Progress
 
+/// Material 3 Expressive linear progress: wavy active track, gap, flat
+/// remaining track and a stop dot.
 struct M3Progress: View {
     let value: Double
     let color: Color
     let track: Color
     var height: CGFloat = 6
+    var wavy = true
+    @State private var phase = 0.0
 
     var body: some View {
         GeometryReader { g in
             let v = min(1, max(0, value))
-            HStack(spacing: v > 0 && v < 1 ? 4 : 0) {
-                if v > 0 {
-                    Capsule().fill(color).frame(width: max(height, (g.size.width - 4) * v))
-                }
+            let w = g.size.width
+            let mid = g.size.height / 2
+            let end = height / 2 + (w - height) * v
+            ZStack {
                 if v < 1 {
-                    Capsule().fill(track)
+                    Path { p in
+                        p.move(to: CGPoint(x: min(w - height / 2, end + height * 1.6), y: mid))
+                        p.addLine(to: CGPoint(x: w - height / 2, y: mid))
+                    }
+                    .stroke(track, style: StrokeStyle(lineWidth: height, lineCap: .round))
+                    Path(ellipseIn: CGRect(x: w - height * 0.8, y: mid - height * 0.3, width: height * 0.6, height: height * 0.6))
+                        .fill(color)
+                }
+                if v > 0 {
+                    WavyLine(progress: v, phase: phase, amplitude: wavy ? height * 0.5 : 0,
+                             wavelength: max(18, height * 4), inset: height / 2)
+                        .stroke(color, style: StrokeStyle(lineWidth: height, lineCap: .round, lineJoin: .round))
                 }
             }
         }
-        .frame(height: height)
-        .animation(.spring(duration: 0.5), value: value)
+        .frame(height: height * 2.4)
+        .animation(.spring(duration: 0.8, bounce: 0.25), value: value)
+        .onAppear {
+            guard wavy else { return }
+            withAnimation(.linear(duration: 1.8).repeatForever(autoreverses: false)) { phase = -2 * .pi }
+        }
     }
 }
 
@@ -550,26 +573,14 @@ struct FlowLayout: Layout {
 
 // MARK: - Screen scaffolding
 
-/// Large Material headline used at the top of each tab.
+/// Large expressive headline used at the top of each tab.
 struct ScreenHeader: View {
-    @Environment(\.m3) private var m3
     let title: String
     var subtitle: String?
+    var shape: ExpressiveShape = .sunny
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.m3HeadlineLarge)
-                .foregroundStyle(m3.onSurface)
-            if let subtitle {
-                Text(subtitle)
-                    .font(.m3BodyMedium)
-                    .foregroundStyle(m3.onSurfaceVariant)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, 12)
-        .padding(.horizontal, 4)
+        ExpressiveHeader(title: title, subtitle: subtitle, shape: shape)
     }
 }
 

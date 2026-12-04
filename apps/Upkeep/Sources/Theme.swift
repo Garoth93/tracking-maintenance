@@ -24,6 +24,8 @@ struct Tones: Sendable {
     let accent: Color
     let container: Color
     let onContainer: Color
+    /// Content drawn on `accent` (e.g. the icon inside a filled shape).
+    var onAccent: Color = .white
 }
 
 /// Material 3 color roles generated from the user's seed color.
@@ -97,14 +99,15 @@ struct M3Theme: Sendable {
 
     func tones(_ hex: String) -> Tones {
         let t = ItemTones(hex: hex, dark: dark)
-        return Tones(accent: Color(rgb: t.accent), container: Color(rgb: t.container), onContainer: Color(rgb: t.onContainer))
+        return Tones(accent: Color(rgb: t.accent), container: Color(rgb: t.container), onContainer: Color(rgb: t.onContainer),
+                     onAccent: Color(rgb: TonalPalette(hex: hex).tone(dark ? 15 : 100)))
     }
 
     func tones(for status: DueStatus) -> Tones {
         switch status {
-        case .ok: return Tones(accent: success, container: successContainer, onContainer: onSuccessContainer)
-        case .soon: return Tones(accent: warning, container: warningContainer, onContainer: onWarningContainer)
-        case .overdue: return Tones(accent: error, container: errorContainer, onContainer: onErrorContainer)
+        case .ok: return Tones(accent: success, container: successContainer, onContainer: onSuccessContainer, onAccent: surface)
+        case .soon: return Tones(accent: warning, container: warningContainer, onContainer: onWarningContainer, onAccent: surface)
+        case .overdue: return Tones(accent: error, container: errorContainer, onContainer: onErrorContainer, onAccent: surface)
         }
     }
 }
@@ -113,21 +116,25 @@ extension EnvironmentValues {
     @Entry var m3: M3Theme = .fallback
 }
 
-/// Material 3 type scale, with the rounded system face for an expressive look.
+/// Material 3 Expressive type scale: emphasized, heavy display styles in the
+/// expanded width; rounded faces for titles, labels and numbers.
 extension Font {
-    static let m3DisplaySmall = Font.system(size: 36, weight: .bold, design: .rounded)
-    static let m3HeadlineLarge = Font.system(size: 32, weight: .bold, design: .rounded)
-    static let m3HeadlineMedium = Font.system(size: 28, weight: .semibold, design: .rounded)
-    static let m3HeadlineSmall = Font.system(size: 24, weight: .semibold, design: .rounded)
-    static let m3TitleLarge = Font.system(size: 22, weight: .semibold, design: .rounded)
-    static let m3TitleMedium = Font.system(size: 17, weight: .semibold, design: .rounded)
-    static let m3TitleSmall = Font.system(size: 15, weight: .semibold, design: .rounded)
+    static let m3DisplayLarge = Font.system(size: 56, weight: .black).width(.expanded)
+    static let m3DisplaySmall = Font.system(size: 40, weight: .heavy).width(.expanded)
+    static let m3HeadlineLarge = Font.system(size: 36, weight: .black).width(.expanded)
+    static let m3HeadlineMedium = Font.system(size: 28, weight: .heavy).width(.expanded)
+    static let m3HeadlineSmall = Font.system(size: 23, weight: .heavy).width(.expanded)
+    static let m3TitleLarge = Font.system(size: 22, weight: .bold, design: .rounded)
+    static let m3TitleMedium = Font.system(size: 17, weight: .bold, design: .rounded)
+    static let m3TitleSmall = Font.system(size: 15, weight: .bold, design: .rounded)
     static let m3BodyLarge = Font.system(size: 17, weight: .regular)
     static let m3BodyMedium = Font.system(size: 15, weight: .regular)
     static let m3BodySmall = Font.system(size: 13, weight: .regular)
-    static let m3LabelLarge = Font.system(size: 15, weight: .semibold, design: .rounded)
-    static let m3LabelMedium = Font.system(size: 12, weight: .semibold, design: .rounded)
-    static let m3LabelSmall = Font.system(size: 11, weight: .medium, design: .rounded)
+    static let m3LabelLarge = Font.system(size: 15, weight: .bold, design: .rounded)
+    static let m3LabelMedium = Font.system(size: 12, weight: .bold, design: .rounded)
+    static let m3LabelSmall = Font.system(size: 11, weight: .semibold, design: .rounded)
+    /// Big counters and amounts.
+    static let m3Number = Font.system(size: 26, weight: .black, design: .rounded)
 }
 
 extension ThemeMode {

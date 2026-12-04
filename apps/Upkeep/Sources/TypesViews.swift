@@ -78,7 +78,7 @@ struct AssetTypeFormView: View {
         SheetScaffold(original == nil ? "Nuovo tipo" : "Modifica tipo", canSave: canSave, onSave: save) {
             HStack {
                 Spacer()
-                IconBadge(icon: draft.icon, tones: m3.tones(draft.color), size: 80, cookie: true)
+                IconBadge(icon: draft.icon, tones: m3.tones(draft.color), size: 88, shape: .clover4, vivid: true)
                 Spacer()
             }
             FormSection("Nome") {
@@ -253,7 +253,7 @@ struct OperationTypeFormView: View {
         SheetScaffold(original == nil ? "Nuova operazione" : "Modifica operazione", canSave: valid, onSave: save) {
             HStack {
                 Spacer()
-                IconBadge(icon: draft.icon, tones: m3.tones(draft.color), size: 80, cookie: true)
+                IconBadge(icon: draft.icon, tones: m3.tones(draft.color), size: 88, shape: .clover4, vivid: true)
                 Spacer()
             }
             FormSection("Nome") {

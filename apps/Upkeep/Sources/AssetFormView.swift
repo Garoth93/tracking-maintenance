@@ -16,6 +16,8 @@ struct AssetFormView: View {
     @State private var attributes: [String: String]
     @State private var createdOn: DayDate
     @State private var mountOn: String?
+    @State private var season: TyreSeason?
+    @State private var shape: String?
     @State private var showAppearance = false
 
     init(original: Asset?, presetTypeID: String?) {
@@ -30,6 +32,8 @@ struct AssetFormView: View {
         _attributes = State(initialValue: o?.attributes ?? [:])
         _createdOn = State(initialValue: o?.createdOn ?? .today())
         _mountOn = State(initialValue: nil)
+        _season = State(initialValue: o?.season)
+        _shape = State(initialValue: o?.shape)
     }
 
     var body: some View {
@@ -37,13 +41,17 @@ struct AssetFormView: View {
         let type = data.assetType(typeID)
         let effectiveIcon = icon ?? type?.icon ?? "shippingbox.fill"
         let effectiveColor = color ?? type?.color ?? Palette.defaultAccent
+        let effectiveShape = shape.flatMap { ExpressiveShape(rawValue: $0) }
+            ?? ExpressiveShape.forAsset(original ?? Asset(id: "new", typeID: typeID, name: name, createdOn: createdOn))
         let meterValid = initialMeter.trimmingCharacters(in: .whitespaces).isEmpty || Fmt.parseNumber(initialMeter) != nil
         let canSave = type != nil && !name.trimmingCharacters(in: .whitespaces).isEmpty && meterValid
 
         SheetScaffold(original == nil ? "Nuovo oggetto" : "Modifica oggetto", canSave: canSave, onSave: save) {
             HStack {
                 Spacer()
-                IconBadge(icon: effectiveIcon, tones: m3.tones(effectiveColor), size: 84, cookie: true)
+                IconBadge(icon: effectiveIcon, tones: m3.tones(effectiveColor), size: 96,
+                          shape: effectiveShape, vivid: true)
+                    .animation(.spring(duration: 0.5, bounce: 0.4), value: effectiveShape)
                     .onTapGesture { withAnimation(.snappy) { showAppearance.toggle() } }
                 Spacer()
             }
@@ -85,6 +93,18 @@ struct AssetFormView: View {
                 }
             }
 
+            if let type, type.isComponent {
+                FormSection("Stagione", footer: "Serve per il promemoria del cambio gomme (obbligo invernale 15/11–15/04).") {
+                    FlowLayout(spacing: 8, lineSpacing: 8) {
+                        FilterChip(label: "Non indicata", selected: season == nil) { season = nil }
+                        ForEach(TyreSeason.allCases, id: \.self) { s in
+                            FilterChip(label: s.label, icon: s == .winter ? "snowflake" : (s == .summer ? "sun.max" : "circle.lefthalf.filled"),
+                                       selected: season == s) { season = s }
+                        }
+                    }
+                }
+            }
+
             if original == nil, let type, type.isComponent {
                 let hosts = data.sortedAssets().filter { !data.isComponent($0) }
                 if !hosts.isEmpty {
@@ -103,17 +123,36 @@ struct AssetFormView: View {
                 Button {
                     withAnimation(.snappy) { showAppearance.toggle() }
                 } label: {
-                    M3Row("Icona e colore", subtitle: icon == nil && color == nil ? "Quelli del tipo" : "Personalizzati", icon: "paintpalette") {
+                    M3Row("Forma, icona e colore", subtitle: icon == nil && color == nil && shape == nil ? "Automatici" : "Personalizzati", icon: "paintpalette") {
                         Image(systemName: showAppearance ? "chevron.up" : "chevron.down")
                             .foregroundStyle(m3.onSurfaceVariant)
                     }
                 }
                 .buttonStyle(.plain)
                 if showAppearance {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 10) {
+                            ForEach(ExpressiveShape.allCases, id: \.self) { kind in
+                                let selected = kind == effectiveShape
+                                Button {
+                                    shape = kind.rawValue
+                                } label: {
+                                    PolarShape(kind: kind)
+                                        .fill(selected ? m3.tones(effectiveColor).accent : m3.surfaceContainerHighest)
+                                        .frame(width: 46, height: 46)
+                                        .padding(4)
+                                        .overlay(Circle().strokeBorder(selected ? m3.onSurface : Color.clear, lineWidth: 2))
+                                }
+                                .buttonStyle(PressableStyle())
+                                .accessibilityLabel(kind.label)
+                            }
+                        }
+                        .padding(.horizontal, 2)
+                    }
                     ColorRow(selection: Binding(get: { effectiveColor }, set: { color = $0 }))
                     IconPicker(selection: Binding(get: { effectiveIcon }, set: { icon = $0 }), tint: effectiveColor)
-                    if icon != nil || color != nil {
-                        Button("Usa quelli del tipo") { icon = nil; color = nil }
+                    if icon != nil || color != nil || shape != nil {
+                        Button("Usa quelli del tipo") { icon = nil; color = nil; shape = nil }
                             .buttonStyle(.m3Text)
                     }
                 }
@@ -148,6 +187,11 @@ struct AssetFormView: View {
             type.fields.contains { $0.id == key } && !value.trimmingCharacters(in: .whitespaces).isEmpty
         }
         asset.createdOn = createdOn
+        asset.season = type.isComponent ? season : nil
+        // A new object keeps the shape shown in the preview.
+        asset.shape = shape ?? (original == nil
+            ? ExpressiveShape.forAsset(Asset(id: "new", typeID: typeID, name: name, createdOn: createdOn)).rawValue
+            : nil)
         let host = mountOn
         let day = createdOn
         let saved = asset

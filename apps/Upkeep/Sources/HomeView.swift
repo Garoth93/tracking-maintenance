@@ -1,6 +1,38 @@
 import SwiftUI
 import UpkeepCore
 
+/// The most urgent thing to show on top of the home.
+enum HeroItem {
+    case deadline(Deadline)
+    case swap(SeasonalSwap)
+
+    var status: DueStatus {
+        switch self {
+        case .deadline(let d): return d.status
+        case .swap(let s): return s.status
+        }
+    }
+
+    var date: DayDate? {
+        switch self {
+        case .deadline(let d): return d.effectiveDate
+        case .swap(let s): return s.dueDate
+        }
+    }
+
+    static func pick(deadlines: [Deadline], swaps: [SeasonalSwap]) -> HeroItem? {
+        let items = swaps.map { HeroItem.swap($0) } + deadlines.map { HeroItem.deadline($0) }
+        return items.min { a, b in
+            if a.status != b.status { return a.status > b.status }
+            switch (a.date, b.date) {
+            case let (x?, y?): return x < y
+            case (_?, nil): return true
+            default: return false
+            }
+        }
+    }
+}
+
 struct HomeView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.m3) private var m3
@@ -9,6 +41,7 @@ struct HomeView: View {
     @State private var showArchived = false
     @State private var showNew = false
     @State private var confirmDemo = false
+    @State private var sheet: DeadlineSheet?
 
     var body: some View {
         let data = store.data
@@ -19,20 +52,19 @@ struct HomeView: View {
                 && (Fmt.matches(a.name, query: query) || a.attributes.values.contains { Fmt.matches($0, query: query) })
         }
         let deadlines = data.deadlines(today: store.today)
-        let overdue = deadlines.filter { $0.status == .overdue }.count
-        let soon = deadlines.filter { $0.status == .soon }.count
+        let swaps = data.seasonalSwaps(today: store.today)
+        let hero = HeroItem.pick(deadlines: deadlines, swaps: swaps)
         let usedTypes = data.assetTypes.filter { t in all.contains { $0.typeID == t.id && $0.archived == showArchived } }
         let archivedCount = all.filter(\.archived).count
 
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                ScreenHeader(title: showArchived ? "Archiviati" : "I tuoi oggetti", subtitle: subtitle(count: all.count - archivedCount))
+            VStack(alignment: .leading, spacing: 16) {
+                ScreenHeader(title: showArchived ? "Archivio" : "Il tuo garage",
+                             subtitle: subtitle(count: all.count - archivedCount, deadlines: deadlines, swaps: swaps),
+                             shape: .cookie12)
 
-                if !all.isEmpty && !showArchived && (overdue > 0 || soon > 0) {
-                    HStack(spacing: 10) {
-                        if overdue > 0 { summaryTile(count: overdue, label: overdue == 1 ? "scaduta" : "scadute", status: .overdue) }
-                        if soon > 0 { summaryTile(count: soon, label: "a breve", status: .soon) }
-                    }
+                if let hero, !showArchived {
+                    heroCard(hero)
                 }
 
                 if !all.isEmpty {
@@ -64,6 +96,12 @@ struct HomeView: View {
                                 AssetCard(asset: asset)
                             }
                             .buttonStyle(PressableStyle())
+                            .scrollTransition(.interactive) { content, phase in
+                                content
+                                    .scaleEffect(phase.isIdentity ? 1 : 0.92)
+                                    .opacity(phase.isIdentity ? 1 : 0.6)
+                                    .rotationEffect(.degrees(phase.value * 1.5))
+                            }
                         }
                     }
                 }
@@ -80,8 +118,8 @@ struct HomeView: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.bottom, 96)
-            .animation(.snappy, value: typeFilter)
+            .padding(.bottom, 110)
+            .animation(.spring(duration: 0.45, bounce: 0.3), value: typeFilter)
         }
         .scrollDismissesKeyboard(.immediately)
         .m3Screen(m3)
@@ -95,6 +133,7 @@ struct HomeView: View {
         .sheet(isPresented: $showNew) {
             AssetFormView(original: nil, presetTypeID: typeFilter)
         }
+        .sheet(item: $sheet) { DeadlineSheetView(sheet: $0) }
         .confirmationDialog("Caricare i dati di esempio?", isPresented: $confirmDemo, titleVisibility: .visible) {
             Button("Carica esempio") {
                 store.resetAll(withDemo: true)
@@ -105,14 +144,104 @@ struct HomeView: View {
         }
     }
 
-    private func subtitle(count: Int) -> String {
-        let today = Fmt.longDate(store.today)
-        switch count {
-        case 0: return today.capitalized
-        case 1: return "1 oggetto · " + today
-        default: return "\(count) oggetti · " + today
-        }
+    private func subtitle(count: Int, deadlines: [Deadline], swaps: [SeasonalSwap]) -> String {
+        let urgent = deadlines.filter { $0.status != .ok }.count + swaps.count
+        let objects = count == 1 ? "1 oggetto" : "\(count) oggetti"
+        if count == 0 { return Fmt.longDate(store.today).capitalized }
+        if urgent == 0 { return objects + " · tutto in regola" }
+        return objects + " · \(urgent) da gestire"
     }
+
+    // MARK: - Hero
+
+    @ViewBuilder
+    private func heroCard(_ item: HeroItem) -> some View {
+        let data = store.data
+        let urgent = item.status != .ok
+        let st = m3.tones(for: item.status)
+        let container = urgent ? st.container : m3.primaryContainer
+        let onContainer = urgent ? st.onContainer : m3.onPrimaryContainer
+        let accent = urgent ? st.accent : m3.primary
+        let onAccent = urgent ? st.onAccent : m3.onPrimary
+
+        let content: (kicker: String, title: String, object: String, headline: String, progress: Double?, assetID: String) = { () -> (kicker: String, title: String, object: String, headline: String, progress: Double?, assetID: String) in
+            switch item {
+            case .deadline(let d):
+                return ("PROSSIMA SCADENZA", data.title(of: d), data.asset(d.assetID)?.name ?? "",
+                        DeadlineText.headline(d), d.progress, d.assetID)
+            case .swap(let s):
+                return ("CAMBIO GOMME", s.target == .winter ? "Monta le invernali" : "Monta le estive",
+                        data.asset(s.hostID)?.name ?? "",
+                        s.daysLeft < 0 ? "in ritardo di \(Fmt.span(days: s.daysLeft))" : (s.daysLeft == 0 ? "entro oggi" : "entro \(Fmt.span(days: s.daysLeft))"),
+                        nil, s.hostID)
+            }
+        }()
+
+        ZStack(alignment: .topTrailing) {
+            HeroDecoration(color: onContainer.opacity(0.09), kind: heroShape(item))
+            VStack(alignment: .leading, spacing: 10) {
+                Text(content.kicker)
+                    .font(.m3LabelMedium)
+                    .tracking(1.4)
+                    .opacity(0.8)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(content.title)
+                        .font(.m3HeadlineMedium)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.7)
+                    Text(content.object)
+                        .font(.m3LabelLarge)
+                        .opacity(0.85)
+                }
+                Text(content.headline)
+                    .font(.m3DisplaySmall)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.45)
+                if let progress = content.progress {
+                    M3Progress(value: progress, color: accent, track: onContainer.opacity(0.15), height: 8)
+                }
+                HStack(spacing: 10) {
+                    Button {
+                        switch item {
+                        case .deadline(let d): sheet = .done(d)
+                        case .swap(let s): sheet = .swap(s)
+                        }
+                    } label: {
+                        Label(item.isSwap ? "Cambia ora" : "Fatto", systemImage: item.isSwap ? "arrow.triangle.2.circlepath" : "checkmark")
+                            .font(.m3LabelLarge)
+                            .foregroundStyle(onAccent)
+                            .padding(.horizontal, 22)
+                            .frame(height: 50)
+                            .background(accent, in: Capsule())
+                    }
+                    .buttonStyle(PressableStyle())
+                    NavigationLink(value: Route.asset(content.assetID)) {
+                        Text("Apri")
+                            .font(.m3LabelLarge)
+                            .foregroundStyle(onContainer)
+                            .padding(.horizontal, 20)
+                            .frame(height: 50)
+                            .overlay(Capsule().strokeBorder(onContainer.opacity(0.35), lineWidth: 1.5))
+                    }
+                    .buttonStyle(PressableStyle())
+                }
+                .padding(.top, 2)
+            }
+            .foregroundStyle(onContainer)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(22)
+        }
+        .background(container)
+        .clipShape(RoundedRectangle(cornerRadius: 38, style: .continuous))
+        .transition(.scale(scale: 0.9).combined(with: .opacity))
+    }
+
+    private func heroShape(_ item: HeroItem) -> ExpressiveShape {
+        if case .swap(let s) = item { return s.target == .winter ? .flower : .sunny }
+        return .clover8
+    }
+
+    // MARK: - Pieces
 
     private var searchBar: some View {
         HStack(spacing: 10) {
@@ -129,36 +258,13 @@ struct HomeView: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 18)
-        .frame(height: 52)
+        .padding(.horizontal, 20)
+        .frame(height: 56)
         .background(m3.surfaceContainerHigh, in: Capsule())
     }
 
-    private func summaryTile(count: Int, label: String, status: DueStatus) -> some View {
-        let t = m3.tones(for: status)
-        return Button {
-            store.selectedTab = .deadlines
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: status == .overdue ? "exclamationmark.triangle.fill" : "clock.fill")
-                    .font(.system(size: 18, weight: .semibold))
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("\(count)").font(.m3TitleLarge.monospacedDigit())
-                    Text(label).font(.m3LabelMedium)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).opacity(0.6)
-            }
-            .foregroundStyle(t.onContainer)
-            .padding(14)
-            .frame(maxWidth: .infinity)
-            .background(t.container, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        }
-        .buttonStyle(PressableStyle())
-    }
-
     private var emptyState: some View {
-        M3Card(color: m3.surfaceContainerLow, padding: 20) {
+        M3Card(color: m3.surfaceContainerLow, padding: 20, corner: 36) {
             VStack(spacing: 16) {
                 EmptyStateView(
                     icon: "car.side.fill",
@@ -169,23 +275,45 @@ struct HomeView: View {
                     showNew = true
                 } label: {
                     Label("Aggiungi oggetto", systemImage: "plus")
-                        .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.m3Filled)
+                .buttonStyle(ConnectedButtonStyle(position: .single, prominent: true))
                 Button {
                     confirmDemo = true
                 } label: {
                     Label("Prova con dati di esempio", systemImage: "sparkles")
-                        .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.m3Tonal)
+                .buttonStyle(ConnectedButtonStyle(position: .single))
             }
         }
         .padding(.top, 12)
     }
 }
 
-/// Object card of the home list.
+extension HeroItem {
+    var isSwap: Bool {
+        if case .swap = self { return true }
+        return false
+    }
+}
+
+/// Big slowly turning shape behind the hero card.
+struct HeroDecoration: View {
+    let color: Color
+    let kind: ExpressiveShape
+    @State private var spin = 0.0
+
+    var body: some View {
+        PolarShape(kind: kind, rotation: spin)
+            .fill(color)
+            .frame(width: 240, height: 240)
+            .offset(x: 80, y: -80)
+            .onAppear {
+                withAnimation(.linear(duration: 40).repeatForever(autoreverses: false)) { spin = 2 * .pi }
+            }
+    }
+}
+
+/// Object card of the home list: filled with the object's tonal color.
 struct AssetCard: View {
     @Environment(AppStore.self) private var store
     @Environment(\.m3) private var m3
@@ -197,64 +325,78 @@ struct AssetCard: View {
         let tones = m3.tones(data.color(of: asset))
         let unit = data.unit(of: asset.id)
         let next = data.deadlines(today: store.today, assetID: asset.id).first
+        let swap = data.seasonalSwaps(today: store.today).first { $0.hostID == asset.id }
         let host = data.activeMounting(ofComponent: asset.id).flatMap { data.asset($0.hostID) }
         let mounted = data.activeComponents(onHost: asset.id)
 
-        M3Card(color: m3.surfaceContainerLow, padding: 16, corner: 28) {
+        M3Card(color: tones.container, padding: 16, corner: 34) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .center, spacing: 14) {
-                    IconBadge(icon: data.icon(of: asset), tones: tones, size: 54, cookie: true)
+                    IconBadge(icon: data.icon(of: asset), tones: tones, size: 60,
+                              shape: ExpressiveShape.forAsset(asset), vivid: true)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(asset.name)
-                            .font(.m3TitleMedium)
-                            .foregroundStyle(m3.onSurface)
+                            .font(.m3TitleLarge)
                             .lineLimit(1)
                         Text(caption(type: type, host: host))
-                            .font(.m3BodySmall)
-                            .foregroundStyle(m3.onSurfaceVariant)
+                            .font(.m3LabelMedium)
+                            .opacity(0.75)
                             .lineLimit(1)
                     }
                     Spacer(minLength: 8)
                     if !unit.isEmpty {
-                        VStack(alignment: .trailing, spacing: 0) {
+                        VStack(alignment: .trailing, spacing: -2) {
                             Text(Fmt.number(data.meter(of: asset.id), decimals: 0))
-                                .font(.m3TitleLarge.monospacedDigit())
-                                .foregroundStyle(m3.onSurface)
+                                .font(.m3Number.monospacedDigit())
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.6)
                             Text(unit)
-                                .font(.m3LabelMedium)
-                                .foregroundStyle(m3.onSurfaceVariant)
+                                .font(.m3LabelSmall)
+                                .opacity(0.75)
                         }
                     } else {
                         Image(systemName: "chevron.right")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(m3.onSurfaceVariant)
+                            .font(.system(size: 14, weight: .heavy))
+                            .opacity(0.6)
                     }
                 }
+                .foregroundStyle(tones.onContainer)
 
-                if !mounted.isEmpty {
-                    HStack(spacing: 6) {
+                if !mounted.isEmpty || swap != nil {
+                    FlowLayout(spacing: 6, lineSpacing: 6) {
                         ForEach(mounted) { c in
                             Label(c.name, systemImage: data.icon(of: c))
                                 .font(.m3LabelMedium)
                                 .lineLimit(1)
                                 .padding(.horizontal, 10)
-                                .frame(height: 26)
-                                .foregroundStyle(m3.onSurfaceVariant)
-                                .background(m3.surfaceContainerHighest, in: Capsule())
+                                .frame(height: 28)
+                                .foregroundStyle(tones.onContainer)
+                                .background(tones.onContainer.opacity(0.09), in: Capsule())
+                        }
+                        if let swap {
+                            let st = m3.tones(for: swap.status)
+                            Label(swap.target == .winter ? "Monta le invernali" : "Monta le estive",
+                                  systemImage: swap.target == .winter ? "snowflake" : "sun.max.fill")
+                                .font(.m3LabelMedium)
+                                .padding(.horizontal, 10)
+                                .frame(height: 28)
+                                .foregroundStyle(st.onAccent)
+                                .background(st.accent, in: Capsule())
                         }
                     }
                 }
 
-                if let next, let opType = data.operationType(next.typeID) {
+                if let next {
                     let st = m3.tones(for: next.status)
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 8) {
-                            Image(systemName: opType.icon)
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(st.accent)
-                            Text(opType.name)
+                            Image(systemName: data.operationType(next.typeID)?.icon ?? "calendar")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(next.status == .ok ? tones.accent : st.accent)
+                            Text(data.title(of: next))
                                 .font(.m3LabelLarge)
                                 .foregroundStyle(m3.onSurface)
+                                .lineLimit(1)
                             Text(DeadlineText.short(next))
                                 .font(.m3BodySmall)
                                 .foregroundStyle(m3.onSurfaceVariant)
@@ -262,8 +404,12 @@ struct AssetCard: View {
                             Spacer(minLength: 0)
                             if next.status != .ok { StatusPill(status: next.status) }
                         }
-                        M3Progress(value: next.progress, color: st.accent, track: m3.surfaceContainerHighest)
+                        M3Progress(value: next.progress, color: next.status == .ok ? tones.accent : st.accent,
+                                   track: m3.surfaceContainerHighest)
                     }
+                    .padding(12)
+                    .background(m3.surfaceContainerLowest.opacity(m3.dark ? 0.35 : 0.75),
+                                in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                 }
             }
         }
@@ -292,15 +438,29 @@ enum DeadlineText {
         return parts.joined(separator: " · ")
     }
 
-    static func dateLine(_ d: Deadline) -> String? {
-        guard let due = d.dueDate, let days = d.daysLeft else { return nil }
-        let rel = days < 0 ? "scaduta da \(Fmt.span(days: days))" : Fmt.relative(daysFromToday: days)
-        return "\(Fmt.date(due)) · \(rel)"
+    /// The big line of a card: the most meaningful of time and counter.
+    static func headline(_ d: Deadline) -> String {
+        if let days = d.daysLeft {
+            if days < 0 { return "scaduta da \(Fmt.span(days: days))" }
+            if days == 0 { return "scade oggi" }
+            if let left = d.meterLeft, left <= 0 { return "superata di \(Fmt.meter(-left, unit: d.unit))" }
+            return "tra \(Fmt.span(days: days))"
+        }
+        if let left = d.meterLeft {
+            return left <= 0 ? "superata di \(Fmt.meter(-left, unit: d.unit))" : "tra \(Fmt.meter(left, unit: d.unit))"
+        }
+        return ""
     }
 
-    static func meterLine(_ d: Deadline) -> String? {
-        guard let due = d.dueMeter, let left = d.meterLeft else { return nil }
-        let rel = left <= 0 ? "superati di \(Fmt.meter(-left, unit: d.unit))" : "mancano \(Fmt.meter(left, unit: d.unit))"
-        return "a \(Fmt.meter(due, unit: d.unit)) · \(rel)"
+    /// Due date / counter, estimate and last time, in one line.
+    static func detail(_ d: Deadline) -> String {
+        var parts: [String] = []
+        if let due = d.dueDate { parts.append(Fmt.date(due)) }
+        if let m = d.dueMeter {
+            parts.append("a \(Fmt.meter(m, unit: d.unit))" + (d.daysLeft != nil && (d.meterLeft ?? 0) > 0 ? " (mancano \(Fmt.meter(d.meterLeft ?? 0, unit: d.unit)))" : ""))
+        }
+        if d.dueDate == nil, let est = d.estimatedMeterDate { parts.append("stimata il \(Fmt.date(est))") }
+        if let last = d.lastDate { parts.append("ultima \(Fmt.shortDate(last))") } else { parts.append("impostata a mano") }
+        return parts.joined(separator: " · ")
     }
 }

@@ -126,7 +126,7 @@ public struct TonalPalette: Equatable, Sendable {
     public init(hex: String, fallback: String = Palette.defaultAccent) {
         let rgb = RGBColor(hex: hex) ?? RGBColor(hex: fallback) ?? RGBColor(red: 0.4, green: 0.3, blue: 0.6)
         let lch = ColorMath.lch(rgb)
-        self.init(hue: lch.h, chroma: max(lch.c, 36))
+        self.init(hue: lch.h, chroma: max(lch.c, 48))
     }
 
     public func tone(_ t: Double) -> RGBColor {
@@ -173,10 +173,11 @@ public struct MaterialScheme: Equatable, Sendable {
 
     public init(seed: String, dark: Bool) {
         let p = TonalPalette(hex: seed)
-        let s = p.with(chroma: 16)
-        let t = p.rotated(by: 60).with(chroma: 28)
-        let n = p.with(chroma: 4)
-        let nv = p.with(chroma: 8)
+        // Expressive: more vivid secondary/tertiary and slightly tinted neutrals.
+        let s = p.with(chroma: 26)
+        let t = p.rotated(by: 60).with(chroma: 44)
+        let n = p.with(chroma: 6)
+        let nv = p.with(chroma: 10)
         let e = TonalPalette(hue: 32, chroma: 80)
         let w = TonalPalette(hue: 75, chroma: 70)
         let g = TonalPalette(hue: 140, chroma: 50)
@@ -217,7 +218,7 @@ public struct ItemTones: Equatable, Sendable {
     public init(hex: String, dark: Bool) {
         let p = TonalPalette(hex: hex)
         accent = p.tone(dark ? 80 : 40)
-        container = p.tone(dark ? 30 : 90)
+        container = p.tone(dark ? 30 : 88)
         onContainer = p.tone(dark ? 90 : 10)
     }
 }
