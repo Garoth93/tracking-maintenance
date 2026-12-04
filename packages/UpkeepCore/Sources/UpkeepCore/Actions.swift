@@ -43,9 +43,10 @@ extension AppData {
     /// Refuses to delete a type still used by logged operations.
     @discardableResult
     public mutating func deleteOperationType(id: String) -> DeleteBlock? {
-        let used = operations.filter { $0.typeID == id }.count
+        let used = operations.filter { $0.typeID == id }.count + reminders.filter { $0.typeID == id }.count
         if used > 0 { return .typeInUse(count: used) }
         operationTypes.removeAll { $0.id == id }
+        for i in assets.indices { assets[i].intervalOverrides[id] = nil }
         return nil
     }
 
@@ -83,6 +84,7 @@ extension AppData {
         operations.removeAll { $0.assetID == id }
         mountings.removeAll { $0.hostID == id || $0.componentID == id }
         attachments.removeAll { $0.assetID == id }
+        reminders.removeAll { $0.assetID == id }
     }
 
     public mutating func setArchived(_ archived: Bool, assetID: String, today: DayDate) {
@@ -117,12 +119,43 @@ extension AppData {
 
     // MARK: Operations
 
+    /// Saves an operation. A manual deadline of the same type on the same object,
+    /// set before this operation, is done: it is removed.
     public mutating func saveOperation(_ op: OperationRecord) {
         if let i = operations.firstIndex(where: { $0.id == op.id }) {
             operations[i] = op
         } else {
             operations.append(op)
         }
+        reminders.removeAll { r in
+            r.isTypeDeadline && r.assetID == op.assetID && r.typeID == op.typeID && op.date >= r.createdOn
+        }
+    }
+
+    // MARK: Manual deadlines
+
+    public mutating func saveReminder(_ reminder: Reminder) {
+        if let i = reminders.firstIndex(where: { $0.id == reminder.id }) {
+            reminders[i] = reminder
+        } else {
+            // One manual deadline per type: a new one replaces the previous.
+            if reminder.isTypeDeadline {
+                reminders.removeAll { $0.isTypeDeadline && $0.assetID == reminder.assetID && $0.typeID == reminder.typeID }
+            }
+            reminders.append(reminder)
+        }
+    }
+
+    public mutating func deleteReminder(id: String) {
+        reminders.removeAll { $0.id == id }
+    }
+
+    // MARK: Per-object intervals
+
+    /// Sets (or with `nil` removes) the interval of an operation type for one object.
+    public mutating func setInterval(_ interval: Interval?, typeID: String, assetID: String) {
+        guard let i = assets.firstIndex(where: { $0.id == assetID }) else { return }
+        assets[i].intervalOverrides[typeID] = interval
     }
 
     public mutating func deleteOperation(id: String) {
@@ -194,7 +227,7 @@ extension AppData {
             assetTypes.append(AssetType(id: typeID, name: "Tipo importato", icon: "questionmark.square.dashed", color: "#546e7a"))
         }
         let knownOps = Set(operationTypes.map(\.id))
-        for typeID in Set(operations.map(\.typeID)) where !knownOps.contains(typeID) {
+        for typeID in Set(operations.map(\.typeID) + reminders.map(\.typeID)) where !knownOps.contains(typeID) {
             operationTypes.append(OperationType(id: typeID, name: "Operazione importata", icon: "questionmark.circle", color: "#546e7a"))
         }
     }

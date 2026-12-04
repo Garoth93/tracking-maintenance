@@ -130,6 +130,13 @@ public struct Asset: Codable, Equatable, Sendable, Identifiable {
     public var createdOn: DayDate
     public var archived: Bool
     public var order: Int
+    /// Interval used for this object instead of the operation type's one
+    /// (e.g. insurance every 6 months for one car only). Keyed by operation type id.
+    public var intervalOverrides: [String: Interval]
+    /// For tyres/wheels: summer, winter or all-season (seasonal swap reminders).
+    public var season: TyreSeason?
+    /// Expressive shape of the object's badge (`ExpressiveShape` raw value in the app).
+    public var shape: String?
 
     public init(
         id: String = newID(),
@@ -142,7 +149,10 @@ public struct Asset: Codable, Equatable, Sendable, Identifiable {
         attributes: [String: String] = [:],
         createdOn: DayDate,
         archived: Bool = false,
-        order: Int = 0
+        order: Int = 0,
+        intervalOverrides: [String: Interval] = [:],
+        season: TyreSeason? = nil,
+        shape: String? = nil
     ) {
         self.id = id
         self.typeID = typeID
@@ -155,7 +165,105 @@ public struct Asset: Codable, Equatable, Sendable, Identifiable {
         self.createdOn = createdOn
         self.archived = archived
         self.order = order
+        self.intervalOverrides = intervalOverrides
+        self.season = season
+        self.shape = shape
     }
+
+    enum CodingKeys: String, CodingKey {
+        case id, typeID, name, icon, color, notes, initialMeter, attributes, createdOn, archived, order
+        case intervalOverrides, season, shape
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        typeID = try c.decode(String.self, forKey: .typeID)
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        icon = try c.decodeIfPresent(String.self, forKey: .icon)
+        color = try c.decodeIfPresent(String.self, forKey: .color)
+        notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
+        initialMeter = try c.decodeIfPresent(Double.self, forKey: .initialMeter) ?? 0
+        attributes = try c.decodeIfPresent([String: String].self, forKey: .attributes) ?? [:]
+        createdOn = try c.decodeIfPresent(DayDate.self, forKey: .createdOn) ?? DayDate(dayNumber: 0)
+        archived = try c.decodeIfPresent(Bool.self, forKey: .archived) ?? false
+        order = try c.decodeIfPresent(Int.self, forKey: .order) ?? 0
+        intervalOverrides = (try? c.decodeIfPresent([String: Interval].self, forKey: .intervalOverrides)) ?? [:]
+        season = try? c.decodeIfPresent(TyreSeason.self, forKey: .season)
+        shape = try c.decodeIfPresent(String.self, forKey: .shape)
+    }
+}
+
+/// Season of a set of tyres/wheels.
+public enum TyreSeason: String, Codable, CaseIterable, Sendable {
+    case summer, winter, allSeason
+
+    public var label: String {
+        switch self {
+        case .summer: return "Estive"
+        case .winter: return "Invernali"
+        case .allSeason: return "4 stagioni"
+        }
+    }
+}
+
+/// A deadline set by hand, without a previous operation (e.g. "il bollo scade a marzo",
+/// "la garanzia scade fra 2 anni"). With an empty `title` it is the next deadline of its
+/// operation type on that object and is closed by logging that operation; with a title
+/// it is a standalone deadline (shown with that title).
+public struct Reminder: Codable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var assetID: String
+    public var typeID: String
+    public var title: String
+    public var dueDate: DayDate?
+    public var dueMeter: Double?
+    public var notes: String
+    public var createdOn: DayDate
+    /// Counter of the object when the deadline was created (for the progress bar).
+    public var startMeter: Double?
+
+    public init(
+        id: String = newID(),
+        assetID: String,
+        typeID: String,
+        title: String = "",
+        dueDate: DayDate? = nil,
+        dueMeter: Double? = nil,
+        notes: String = "",
+        createdOn: DayDate,
+        startMeter: Double? = nil
+    ) {
+        self.id = id
+        self.assetID = assetID
+        self.typeID = typeID
+        self.title = title
+        self.dueDate = dueDate
+        self.dueMeter = dueMeter
+        self.notes = notes
+        self.createdOn = createdOn
+        self.startMeter = startMeter
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, assetID, typeID, title, dueDate, dueMeter, notes, createdOn, startMeter
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        assetID = try c.decode(String.self, forKey: .assetID)
+        typeID = try c.decode(String.self, forKey: .typeID)
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        dueDate = try c.decodeIfPresent(DayDate.self, forKey: .dueDate)
+        dueMeter = try c.decodeIfPresent(Double.self, forKey: .dueMeter)
+        notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
+        createdOn = try c.decodeIfPresent(DayDate.self, forKey: .createdOn) ?? DayDate(dayNumber: 0)
+        startMeter = try c.decodeIfPresent(Double.self, forKey: .startMeter)
+    }
+
+    /// True when it stands for the next deadline of its operation type (no own title).
+    public var isTypeDeadline: Bool { title.trimmingCharacters(in: .whitespaces).isEmpty }
 }
 
 /// A manual counter update ("oggi l'auto ha 48.200 km").
@@ -299,6 +407,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var iCloudBackup: Bool
     /// Also copy attached photos and documents to iCloud (off by default).
     public var iCloudBackupAttachments: Bool
+    /// Reminders for the seasonal tyre swap (Italian winter rule 15/11–15/04).
+    public var seasonalTyres: Bool
 
     public init(
         theme: ThemeMode = .auto,
@@ -310,7 +420,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         notifyDaysBefore: Int = 7,
         notifyHour: Int = 9,
         iCloudBackup: Bool = true,
-        iCloudBackupAttachments: Bool = false
+        iCloudBackupAttachments: Bool = false,
+        seasonalTyres: Bool = true
     ) {
         self.theme = theme
         self.accent = accent
@@ -322,11 +433,12 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.notifyHour = notifyHour
         self.iCloudBackup = iCloudBackup
         self.iCloudBackupAttachments = iCloudBackupAttachments
+        self.seasonalTyres = seasonalTyres
     }
 
     enum CodingKeys: String, CodingKey {
         case theme, accent, soonDays, soonMeterPercent, currencySymbol, notificationsEnabled, notifyDaysBefore, notifyHour
-        case iCloudBackup, iCloudBackupAttachments
+        case iCloudBackup, iCloudBackupAttachments, seasonalTyres
     }
 
     public init(from decoder: Decoder) throws {
@@ -342,6 +454,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         notifyHour = (try? c.decodeIfPresent(Int.self, forKey: .notifyHour)) ?? d.notifyHour
         iCloudBackup = (try? c.decodeIfPresent(Bool.self, forKey: .iCloudBackup)) ?? d.iCloudBackup
         iCloudBackupAttachments = (try? c.decodeIfPresent(Bool.self, forKey: .iCloudBackupAttachments)) ?? d.iCloudBackupAttachments
+        seasonalTyres = (try? c.decodeIfPresent(Bool.self, forKey: .seasonalTyres)) ?? d.seasonalTyres
     }
 }
 
@@ -359,6 +472,7 @@ public struct AppData: Codable, Equatable, Sendable {
     public var operations: [OperationRecord]
     public var mountings: [Mounting]
     public var attachments: [Attachment]
+    public var reminders: [Reminder]
     public var settings: AppSettings
 
     public init(
@@ -369,6 +483,7 @@ public struct AppData: Codable, Equatable, Sendable {
         operations: [OperationRecord] = [],
         mountings: [Mounting] = [],
         attachments: [Attachment] = [],
+        reminders: [Reminder] = [],
         settings: AppSettings = AppSettings()
     ) {
         version = AppData.currentVersion
@@ -379,11 +494,12 @@ public struct AppData: Codable, Equatable, Sendable {
         self.operations = operations
         self.mountings = mountings
         self.attachments = attachments
+        self.reminders = reminders
         self.settings = settings
     }
 
     enum CodingKeys: String, CodingKey {
-        case version, assetTypes, operationTypes, assets, readings, operations, mountings, attachments, settings
+        case version, assetTypes, operationTypes, assets, readings, operations, mountings, attachments, reminders, settings
     }
 
     public init(from decoder: Decoder) throws {
@@ -397,6 +513,7 @@ public struct AppData: Codable, Equatable, Sendable {
         operations = try c.decodeIfPresent([OperationRecord].self, forKey: .operations) ?? []
         mountings = try c.decodeIfPresent([Mounting].self, forKey: .mountings) ?? []
         attachments = try c.decodeIfPresent([Attachment].self, forKey: .attachments) ?? []
+        reminders = try c.decodeIfPresent([Reminder].self, forKey: .reminders) ?? []
         settings = try c.decodeIfPresent(AppSettings.self, forKey: .settings) ?? AppSettings()
     }
 }

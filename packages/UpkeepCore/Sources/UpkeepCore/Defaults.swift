@@ -132,10 +132,10 @@ public enum Defaults {
                         createdOn: ago(900), order: 0)
         let summer = Asset(id: "demo.summer", typeID: TypeID.tyres, name: "Gomme estive",
                            attributes: ["f.tyre.brand": "Michelin Pilot Sport 5", "f.tyre.size": "225/45 R17"],
-                           createdOn: ago(900), order: 1)
+                           createdOn: ago(900), order: 1, season: .summer)
         let winter = Asset(id: "demo.winter", typeID: TypeID.tyres, name: "Gomme invernali",
                            attributes: ["f.tyre.brand": "Pirelli Cinturato Winter 2", "f.tyre.size": "205/55 R16"],
-                           createdOn: ago(400), order: 2)
+                           createdOn: ago(400), order: 2, season: .winter)
         let bike = Asset(id: "demo.bike", typeID: TypeID.bike, name: "Bici da corsa",
                          attributes: ["f.bike.model": "Bianchi Specialissima", "f.bike.size": "55"],
                          createdOn: ago(500), order: 3)
