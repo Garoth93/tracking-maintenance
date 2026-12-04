@@ -29,7 +29,7 @@ struct SettingsView: View {
 
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                ScreenHeader(title: "Opzioni", subtitle: "Personalizza tipi, scadenze e aspetto")
+                ScreenHeader(title: "Opzioni", subtitle: "Personalizza tipi, scadenze e aspetto", shape: .flower)
 
                 FormSection("Personalizza") {
                     VStack(spacing: 0) {
@@ -70,11 +70,20 @@ struct SettingsView: View {
                             M3Row("Soglia contatore", subtitle: "parte dell'intervallo rimasta", icon: "gauge.with.dots.needle.33percent") {
                                 M3Stepper(value: binding(\.soonMeterPercent), range: 1...50, step: 1) { "\($0)%" }
                             }
+                            Toggle(isOn: binding(\.seasonalTyres)) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Label("Cambio gomme stagionale", systemImage: "snowflake").font(.m3BodyLarge).foregroundStyle(m3.onSurface)
+                                    Text("Ricorda di montare le invernali entro il 15/11 e le estive entro il 15/05, per gli oggetti con gomme estive e invernali.")
+                                        .font(.m3BodySmall)
+                                        .foregroundStyle(m3.onSurfaceVariant)
+                                }
+                            }
+                            .toggleStyle(.m3)
                         }
                     }
                 }
 
-                FormSection("Notifiche", footer: "Promemoria locali per le scadenze con data (o stimata). Funzionano anche con l'account Apple gratuito.") {
+                FormSection("Notifiche", footer: "Promemoria locali per le scadenze con data (o stimata) e per il cambio gomme.") {
                     M3Card {
                         VStack(spacing: 14) {
                             Toggle(isOn: notificationsBinding) {

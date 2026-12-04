@@ -8,6 +8,9 @@ struct OperationFormView: View {
 
     let assetID: String
     let original: OperationRecord?
+    /// Manual deadline closed by saving this operation ("Fatto" on a titled deadline).
+    let closingReminderID: String?
+    @State private var showInterval = false
     @State private var typeID: String?
     @State private var date: DayDate
     @State private var meter: String
@@ -25,7 +28,8 @@ struct OperationFormView: View {
     @State private var attachments: [Attachment] = []
     @State private var attachmentsLoaded = false
 
-    init(assetID: String, original: OperationRecord?, presetTypeID: String?) {
+    init(assetID: String, original: OperationRecord?, presetTypeID: String?, closingReminderID: String? = nil) {
+        self.closingReminderID = closingReminderID
         self.assetID = assetID
         self.original = original
         let o = original
@@ -75,11 +79,26 @@ struct OperationFormView: View {
                         }
                     }
                 }
-                if let type, !type.interval.isEmpty {
-                    Label(Fmt.interval(type.interval, unit: unit).capitalized(firstOnly: true), systemImage: "repeat")
+                if let type {
+                    let interval = data.interval(typeID: type.id, assetID: assetID)
+                    let own = data.hasOwnInterval(typeID: type.id, assetID: assetID)
+                    Button {
+                        showInterval = true
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "repeat")
+                            Text(Fmt.interval(interval, unit: unit).capitalized(firstOnly: true) + (own ? " (solo per questo oggetto)" : ""))
+                                .lineLimit(2)
+                            Spacer(minLength: 4)
+                            Text("Cambia").font(.m3LabelLarge).foregroundStyle(m3.primary)
+                        }
                         .font(.m3BodySmall)
                         .foregroundStyle(m3.onSurfaceVariant)
-                        .padding(.horizontal, 4)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 40)
+                        .background(m3.surfaceContainerHighest, in: Capsule())
+                    }
+                    .buttonStyle(PressableStyle())
                 }
             }
 
@@ -118,6 +137,9 @@ struct OperationFormView: View {
             }
         }
         .onAppear(perform: prefill)
+        .sheet(isPresented: $showInterval) {
+            if let typeID { IntervalSheet(assetID: assetID, typeID: typeID, data: store.data) }
+        }
         .confirmationDialog("Eliminare questa operazione?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Elimina", role: .destructive) {
                 if let id = original?.id {
@@ -250,6 +272,7 @@ struct OperationFormView: View {
         store.update { data in
             data.saveOperation(op)
             data.setAttachments(files, assetID: assetID, operationID: op.id)
+            if let closing = closingReminderID { data.deleteReminder(id: closing) }
         }
         store.celebrate()
         store.showToast(original == nil ? "\(name) registrato" : "Operazione aggiornata")
