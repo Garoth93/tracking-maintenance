@@ -75,10 +75,32 @@ Package `UpkeepCore` (tutto testato):
   `FullBackup` (dati + file base64), `BackupCodec` (legge tutti i formati).
 - `CloudBackup.swift`: `BackupFile` (JSON versionato del backup iCloud),
   `CloudBackupPlan` (nomi, elenco, pulizia, file da caricare, impronta).
+- Intervallo per oggetto: `Asset.intervalOverrides[typeID]` vince sull'intervallo
+  del tipo (`AppData.interval(typeID:assetID:)`; intervallo vuoto = nessuna
+  scadenza per quell'oggetto).
+- Scadenze manuali: `Reminder` (`AppData.reminders`). Senza titolo = prossima
+  scadenza del suo tipo: sostituisce quella calcolata e si chiude da sola quando
+  si registra un'operazione di quel tipo con data ≥ creazione; con titolo =
+  scadenza a sé, chiusa da "Fatto" o eliminata. `Deadline.source` dice da dove
+  viene (`.operation`/`.reminder`).
+- `Seasonal.swift`: regola italiana gomme invernali (15/11–15/04, tolleranza
+  15/10 e 15/05, `ItalianTyreRule`), `Asset.season` (o dedotta dal nome),
+  `seasonalSwaps` (host con le gomme della stagione sbagliata montate e un
+  ricambio disponibile), `performSwap`. Rientra nei promemoria.
+- `Report.swift`: `MaintenanceReport`, contenuto del libretto PDF (disegnato
+  dall'app in `ReportPDF.swift` con UIGraphicsPDFRenderer, A4).
 
 App (`apps/Upkeep/Sources`): `AppStore` (`@Observable @MainActor`,
-`AppStore.shared`, un JSON in Application Support), grafica Material 3
-(`Theme.swift`, `Components.swift`), una vista per schermata. Allegati: file in
+`AppStore.shared`, un JSON in Application Support), una vista per schermata.
+Grafica **Material 3 Expressive spinta** (non deve somigliare alle altre app):
+palette da colore seme con croma alta (`MaterialScheme`), tipografia enfatizzata
+(display/headline `.black`/`.heavy` in larghezza `.expanded`, `Theme.swift`),
+libreria di forme polari con morphing (`ExpressiveShape`, `PolarShape`,
+`MorphShape` in `Expressive.swift`; ogni oggetto ha la sua forma,
+`Asset.shape`), progress ondulati lineari e circolari (`M3Progress`,
+`ProgressRing`), loading indicator che cambia forma, FAB menu, gruppi di
+pulsanti connessi, barra di navigazione flottante a pillola, card piene del
+colore dell'oggetto, `scrollTransition`. Allegati: file in
 Application Support/Upkeep/Attachments/<id>.<ext> (`AttachmentFiles`); i file
 non più referenziati si cancellano solo all'avvio successivo (così "Annulla"
 funziona). PDF e immagini arrivano anche da "Condividi → Upkeep"

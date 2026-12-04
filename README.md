@@ -27,6 +27,16 @@ Actions e installata sull'iPhone con **TestFlight**.
   anno, mese, oggetto e tipo di operazione, con €/km.
 - **Tutto parametrizzabile** dalle Opzioni: tipi di oggetto (unità, campi, componente
   sì/no) e tipi di operazione (a quali oggetti si applicano, intervallo, campi).
+- **Intervallo per singolo oggetto**: es. assicurazione semestrale su un'auto e annuale sulla moto.
+- **Scadenze a mano**, anche senza un'operazione precedente ("il bollo scade a marzo", "garanzia
+  batteria fino al 2028"): si chiudono da sole quando registri l'operazione.
+- **Cambio gomme stagionale**: con gomme estive e invernali indicate, ricorda l'obbligo invernale
+  (invernali entro il 15/11, estive entro il 15/05) e fa il cambio in un tocco (monta, smonta,
+  registra l'operazione con km e costo).
+- **Libretto di manutenzione in PDF** per ogni oggetto: dati, scadenze, montaggi, spese, storico
+  per anno e, se vuoi, le fatture e i documenti allegati in fondo. Anteprima, stampa, condivisione.
+- Grafica **Material 3 Expressive**: forme che cambiano, indicatori ondulati, colori pieni per ogni
+  oggetto, menu del pulsante +, barra di navigazione flottante.
 - **Allegati**: fatture sulle operazioni, polizza/libretto/garanzia sugli oggetti. Scansione
   documento (PDF multipagina), foto, PDF da File o da *Condividi → Upkeep* in Mail/Safari.
   Anteprima, condivisione e stampa con l'anteprima di iOS.

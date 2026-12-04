@@ -10,6 +10,8 @@ enum DetailSheet: Identifiable {
     case mount
     case unmount
     case mounting(Mounting)
+    case deadline(DeadlineSheet)
+    case report
 
     var id: String {
         switch self {
@@ -20,8 +22,16 @@ enum DetailSheet: Identifiable {
         case .mount: return "mount"
         case .unmount: return "unmount"
         case .mounting(let m): return "mo-" + m.id
+        case .deadline(let d): return "dl-" + d.id
+        case .report: return "report"
         }
     }
+}
+
+private struct DetailAction {
+    let title: String
+    let icon: String
+    let sheet: DetailSheet
 }
 
 struct AssetDetailView: View {
@@ -32,6 +42,7 @@ struct AssetDetailView: View {
     @State private var sheet: DetailSheet?
     @State private var confirmDelete = false
     @State private var showReadings = true
+    @State private var spin = 0.0
 
     var body: some View {
         if let asset = store.data.asset(assetID) {
@@ -50,11 +61,15 @@ struct AssetDetailView: View {
         let type = data.type(of: asset)
         let tones = m3.tones(data.color(of: asset))
         let isComponent = data.isComponent(asset)
+        let hasUnit = !data.unit(of: asset.id).isEmpty
 
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 hero(asset, type: type, tones: tones)
                 actions(asset, isComponent: isComponent)
+                ForEach(data.seasonalSwaps(today: store.today).filter { $0.hostID == asset.id }) { swap in
+                    SwapCard(swap: swap, showHost: false) { sheet = .deadline($0) }
+                }
                 deadlinesSection(asset)
                 if isComponent {
                     hostSection(asset)
@@ -67,7 +82,7 @@ struct AssetDetailView: View {
                 historySection(asset)
             }
             .padding(.horizontal, 16)
-            .padding(.bottom, 110)
+            .padding(.bottom, 120)
         }
         .m3Screen(m3)
         .navigationTitle(asset.name)
@@ -76,6 +91,8 @@ struct AssetDetailView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button { sheet = .edit } label: { Label("Modifica", systemImage: "pencil") }
+                    Button { sheet = .report } label: { Label("Libretto PDF", systemImage: "doc.richtext") }
+                    Button { sheet = .deadline(.newReminder(assetID: asset.id)) } label: { Label("Nuova scadenza", systemImage: "calendar.badge.plus") }
                     Button {
                         let archived = !asset.archived
                         store.updateUndoable(archived ? "\(asset.name) archiviato" : "\(asset.name) ripristinato") {
@@ -91,9 +108,8 @@ struct AssetDetailView: View {
                 }
             }
         }
-        .overlay(alignment: .bottomTrailing) {
-            FAB(icon: "plus", label: "Registra") { sheet = .newOperation(typeID: nil) }
-                .padding(16)
+        .overlay {
+            FABMenu(items: fabItems(asset, hasUnit: hasUnit, isComponent: isComponent))
         }
         .sheet(item: $sheet) { s in sheetView(s, asset: asset) }
         .confirmationDialog("Eliminare “\(asset.name)”?", isPresented: $confirmDelete, titleVisibility: .visible) {
@@ -102,8 +118,20 @@ struct AssetDetailView: View {
                 store.updateUndoable("\(asset.name) eliminato") { $0.deleteAsset(id: asset.id) }
             }
         } message: {
-            Text("Verranno eliminate anche operazioni, letture e montaggi. In alternativa puoi archiviarlo.")
+            Text("Verranno eliminate anche operazioni, letture, scadenze e montaggi. In alternativa puoi archiviarlo.")
         }
+    }
+
+    private func fabItems(_ asset: Asset, hasUnit: Bool, isComponent: Bool) -> [FABMenuItem] {
+        var items = [
+            FABMenuItem(icon: "wrench.and.screwdriver.fill", label: "Operazione") { sheet = .newOperation(typeID: nil) },
+            FABMenuItem(icon: "calendar.badge.plus", label: "Scadenza") { sheet = .deadline(.newReminder(assetID: asset.id)) }
+        ]
+        if hasUnit && !isComponent {
+            items.append(FABMenuItem(icon: "gauge.with.dots.needle.67percent", label: "Aggiorna contatore") { sheet = .meter })
+        }
+        items.append(FABMenuItem(icon: "doc.richtext.fill", label: "Libretto PDF") { sheet = .report })
+        return items
     }
 
     @ViewBuilder
@@ -123,6 +151,10 @@ struct AssetDetailView: View {
             UnmountSheet(componentID: asset.id)
         case .mounting(let m):
             MountingEditSheet(mounting: m)
+        case .deadline(let d):
+            DeadlineSheetView(sheet: d)
+        case .report:
+            ReportSheet(assetID: asset.id)
         }
     }
 
@@ -131,38 +163,53 @@ struct AssetDetailView: View {
     private func hero(_ asset: Asset, type: AssetType?, tones: Tones) -> some View {
         let data = store.data
         let unit = data.unit(of: asset.id)
-        return VStack(spacing: 14) {
-            IconBadge(icon: data.icon(of: asset), tones: tones, size: 96, cookie: true)
-                .padding(.top, 6)
-            VStack(spacing: 4) {
-                Text(asset.name)
-                    .font(.m3HeadlineMedium)
-                    .foregroundStyle(m3.onSurface)
-                    .multilineTextAlignment(.center)
-                HStack(spacing: 6) {
-                    Text(type?.name ?? "Oggetto")
-                    if asset.archived { Text("· archiviato") }
-                }
-                .font(.m3LabelLarge)
-                .foregroundStyle(tones.accent)
+        return VStack(spacing: 12) {
+            ZStack {
+                PolarShape(kind: ExpressiveShape.forAsset(asset), rotation: spin)
+                    .fill(tones.accent)
+                    .frame(width: 136, height: 136)
+                    .shadow(color: tones.accent.opacity(0.35), radius: 16, y: 8)
+                Image(systemName: data.icon(of: asset))
+                    .font(.system(size: 52, weight: .bold))
+                    .foregroundStyle(tones.onAccent)
             }
+            .padding(.top, 6)
+            .onAppear {
+                withAnimation(.linear(duration: 36).repeatForever(autoreverses: false)) { spin = 2 * .pi }
+            }
+            Text(asset.name)
+                .font(.m3HeadlineLarge)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .minimumScaleFactor(0.6)
+            HStack(spacing: 6) {
+                Text(type?.name ?? "Oggetto")
+                if asset.archived { Text("· archiviato") }
+            }
+            .font(.m3LabelLarge)
+            .padding(.horizontal, 14)
+            .frame(height: 30)
+            .background(tones.onContainer.opacity(0.1), in: Capsule())
             if !unit.isEmpty {
-                VStack(spacing: 2) {
+                VStack(spacing: 0) {
                     Text(Fmt.number(data.meter(of: asset.id), decimals: 1))
-                        .font(.m3DisplaySmall.monospacedDigit())
-                        .foregroundStyle(m3.onSurface)
+                        .font(.m3DisplayLarge.monospacedDigit())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
                         .contentTransition(.numericText())
                     Text(meterCaption(asset, unit: unit))
-                        .font(.m3BodySmall)
-                        .foregroundStyle(m3.onSurfaceVariant)
+                        .font(.m3LabelMedium)
+                        .opacity(0.8)
                         .multilineTextAlignment(.center)
                 }
-                .padding(.vertical, 14)
-                .frame(maxWidth: .infinity)
-                .background(m3.surfaceContainerLow, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+                .padding(.top, 4)
             }
         }
+        .foregroundStyle(tones.onContainer)
+        .padding(.vertical, 22)
+        .padding(.horizontal, 16)
         .frame(maxWidth: .infinity)
+        .background(tones.container, in: RoundedRectangle(cornerRadius: 44, style: .continuous))
     }
 
     private func meterCaption(_ asset: Asset, unit: String) -> String {
@@ -176,40 +223,39 @@ struct AssetDetailView: View {
         return parts.joined(separator: " · ")
     }
 
-    // MARK: - Actions
+    // MARK: - Actions (connected button group)
 
     private func actions(_ asset: Asset, isComponent: Bool) -> some View {
         let data = store.data
         let hasUnit = !data.unit(of: asset.id).isEmpty
         let mounted = data.activeMounting(ofComponent: asset.id) != nil
         let canMount = isComponent || !data.mountCandidates(for: asset).isEmpty
-        return HStack(spacing: 10) {
-            if hasUnit && !isComponent {
-                actionButton("Aggiorna", icon: "gauge.with.dots.needle.67percent") { sheet = .meter }
-            }
-            if isComponent {
-                if mounted {
-                    actionButton("Smonta", icon: "arrow.down.circle") { sheet = .unmount }
+        var items: [DetailAction] = []
+        if hasUnit && !isComponent {
+            items.append(DetailAction(title: "Aggiorna", icon: "gauge.with.dots.needle.67percent", sheet: .meter))
+        }
+        if isComponent {
+            if mounted { items.append(DetailAction(title: "Smonta", icon: "arrow.down.circle.fill", sheet: .unmount)) }
+            items.append(DetailAction(title: mounted ? "Sposta" : "Monta", icon: "arrow.up.circle.fill", sheet: .mount))
+        } else if canMount {
+            items.append(DetailAction(title: "Monta", icon: "circle.circle.fill", sheet: .mount))
+        }
+        items.append(DetailAction(title: "Operazione", icon: "wrench.and.screwdriver.fill", sheet: .newOperation(typeID: nil)))
+        items.append(DetailAction(title: "Libretto", icon: "doc.richtext.fill", sheet: .report))
+        let count = items.count
+        return HStack(spacing: 4) {
+            ForEach(Array(items.enumerated()), id: \.offset) { index, item in
+                Button {
+                    sheet = item.sheet
+                } label: {
+                    StackedLabel(title: item.title, icon: item.icon)
                 }
-                actionButton(mounted ? "Sposta" : "Monta", icon: "arrow.up.circle") { sheet = .mount }
-            } else if canMount {
-                actionButton("Monta", icon: "circle.circle") { sheet = .mount }
+                .buttonStyle(ConnectedButtonStyle(
+                    position: count == 1 ? .single : (index == 0 ? .leading : (index == count - 1 ? .trailing : .middle)),
+                    prominent: index == 0
+                ))
             }
-            actionButton("Operazione", icon: "wrench.and.screwdriver") { sheet = .newOperation(typeID: nil) }
         }
-    }
-
-    private func actionButton(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 6) {
-                Image(systemName: icon).font(.system(size: 20, weight: .semibold))
-                Text(title).font(.m3LabelMedium).lineLimit(1)
-            }
-            .foregroundStyle(m3.onSecondaryContainer)
-            .frame(maxWidth: .infinity, minHeight: 68)
-            .background(m3.secondaryContainer, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        }
-        .buttonStyle(PressableStyle())
     }
 
     // MARK: - Deadlines
@@ -217,13 +263,17 @@ struct AssetDetailView: View {
     @ViewBuilder
     private func deadlinesSection(_ asset: Asset) -> some View {
         let list = store.data.deadlines(today: store.today, assetID: asset.id)
-        if !list.isEmpty {
-            SectionTitle(title: "Scadenze")
+        SectionTitle(title: "Scadenze", trailing: "Aggiungi") { sheet = .deadline(.newReminder(assetID: asset.id)) }
+        if list.isEmpty {
+            M3Card {
+                Text("Nessuna scadenza. Nascono dalle operazioni con un intervallo, oppure aggiungile a mano (es. «il bollo scade a marzo»).")
+                    .font(.m3BodyMedium)
+                    .foregroundStyle(m3.onSurfaceVariant)
+            }
+        } else {
             VStack(spacing: 10) {
                 ForEach(list) { d in
-                    DeadlineCard(deadline: d, showAsset: false) {
-                        sheet = .newOperation(typeID: d.typeID)
-                    }
+                    DeadlineCard(deadline: d, showAsset: false) { sheet = .deadline($0) }
                 }
             }
         }
